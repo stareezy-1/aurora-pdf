@@ -63,231 +63,35 @@ function AnimatedCounter({
   );
 }
 
-// ── Floating PDF asset ─────────────────────────────────────────────────────
+// ── Hero visual: a privacy manifest panel (honest, not a fake PDF preview) ──
 
-function FloatingPdfAsset() {
+function PrivacyManifest() {
+  const rows = [
+    { k: "upload", v: "none", ok: true },
+    { k: "server", v: "never", ok: true },
+    { k: "account", v: "not required", ok: true },
+    { k: "runtime", v: "your browser", ok: true },
+    { k: "cost", v: "free, open source", ok: true },
+  ];
   return (
-    <div
-      style={{ position: "relative", width: 280, height: 320, flexShrink: 0 }}
-      aria-hidden="true"
-    >
-      <div
-        style={{
-          position: "absolute",
-          inset: -40,
-          background:
-            "radial-gradient(ellipse at center, rgba(0,255,136,0.12) 0%, transparent 70%)",
-          borderRadius: "50%",
-          animation: "pulse 3s ease-in-out infinite",
-        }}
-      />
-      <div
-        style={{
-          position: "absolute",
-          top: 24,
-          left: 24,
-          right: -8,
-          bottom: -8,
-          background: "var(--surface-2)",
-          borderRadius: 16,
-          border: "1px solid var(--border)",
-          transform: "rotate(4deg)",
-        }}
-      />
-      <div
-        style={{
-          position: "absolute",
-          inset: 0,
-          background: "var(--surface)",
-          borderRadius: 16,
-          border: "1px solid var(--border)",
-          boxShadow:
-            "0 24px 64px rgba(0,0,0,0.5), 0 0 0 1px rgba(0,255,136,0.1)",
-          overflow: "hidden",
-          animation: "float 4s ease-in-out infinite",
-        }}
-      >
-        <div
-          style={{
-            height: 48,
-            background: "var(--surface-2)",
-            borderBottom: "1px solid var(--border)",
-            display: "flex",
-            alignItems: "center",
-            padding: "0 16px",
-            gap: 8,
-          }}
-        >
-          <div
-            style={{
-              width: 10,
-              height: 10,
-              borderRadius: "50%",
-              background: "#ff5f57",
-            }}
-          />
-          <div
-            style={{
-              width: 10,
-              height: 10,
-              borderRadius: "50%",
-              background: "#febc2e",
-            }}
-          />
-          <div
-            style={{
-              width: 10,
-              height: 10,
-              borderRadius: "50%",
-              background: "#28c840",
-            }}
-          />
-          <div
-            style={{
-              flex: 1,
-              height: 6,
-              background: "var(--border)",
-              borderRadius: 3,
-              marginLeft: 8,
-            }}
-          />
-        </div>
-        <div
-          style={{
-            padding: 20,
-            display: "flex",
-            flexDirection: "column",
-            gap: 10,
-          }}
-        >
-          <div
-            style={{
-              height: 14,
-              background: "linear-gradient(90deg, var(--green), transparent)",
-              borderRadius: 4,
-              width: "70%",
-              opacity: 0.7,
-            }}
-          />
-          {[90, 100, 75, 85, 60].map((w, i) => (
-            <div
-              key={i}
-              style={{
-                height: 8,
-                background: "var(--border-2)",
-                borderRadius: 4,
-                width: `${w}%`,
-                opacity: 0.5,
-              }}
-            />
-          ))}
-          <div
-            style={{ height: 1, background: "var(--border)", margin: "4px 0" }}
-          />
-          {[80, 95, 65].map((w, i) => (
-            <div
-              key={i}
-              style={{
-                height: 8,
-                background: "var(--border-2)",
-                borderRadius: 4,
-                width: `${w}%`,
-                opacity: 0.4,
-              }}
-            />
-          ))}
-          <div
-            style={{
-              marginTop: 8,
-              padding: "10px 12px",
-              background: "rgba(0,255,136,0.08)",
-              border: "1px solid rgba(0,255,136,0.2)",
-              borderRadius: 8,
-              display: "flex",
-              alignItems: "center",
-              gap: 8,
-            }}
-          >
-            <span style={{ fontSize: 16 }}>🛡</span>
-            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-              <div
-                style={{
-                  height: 7,
-                  background: "var(--green)",
-                  borderRadius: 3,
-                  width: 100,
-                  opacity: 0.6,
-                }}
-              />
-              <div
-                style={{
-                  height: 6,
-                  background: "var(--border-2)",
-                  borderRadius: 3,
-                  width: 70,
-                  opacity: 0.4,
-                }}
-              />
-            </div>
+    <div className="hero-manifest" aria-hidden="true">
+      <div className="hero-manifest-head">
+        <span className="hero-manifest-dot" />
+        <span className="hero-manifest-title">processing.log</span>
+      </div>
+      <div className="hero-manifest-body">
+        {rows.map((r) => (
+          <div key={r.k} className="hero-manifest-row">
+            <span className="hero-manifest-key">{r.k}</span>
+            <span className="hero-manifest-line" />
+            <span className="hero-manifest-val">{r.v}</span>
+            <span className="hero-manifest-check">✓</span>
           </div>
+        ))}
+        <div className="hero-manifest-foot">
+          <span className="hero-manifest-foot-icon">🛡</span>
+          <span>All work stays on this device.</span>
         </div>
-      </div>
-      <div
-        style={{
-          position: "absolute",
-          top: -12,
-          right: -20,
-          background: "var(--surface)",
-          border: "1px solid rgba(0,255,136,0.3)",
-          borderRadius: 20,
-          padding: "6px 12px",
-          fontSize: 11,
-          fontWeight: 700,
-          color: "var(--green)",
-          boxShadow: "0 4px 16px rgba(0,255,136,0.2)",
-          animation: "float 3s ease-in-out infinite 0.5s",
-          whiteSpace: "nowrap",
-        }}
-      >
-        ✓ 100% Local
-      </div>
-      <div
-        style={{
-          position: "absolute",
-          bottom: 20,
-          right: -28,
-          background: "var(--surface)",
-          border: "1px solid rgba(124,58,237,0.3)",
-          borderRadius: 20,
-          padding: "6px 12px",
-          fontSize: 11,
-          fontWeight: 700,
-          color: "var(--purple)",
-          boxShadow: "0 4px 16px rgba(124,58,237,0.2)",
-          animation: "float 3.5s ease-in-out infinite 1s",
-          whiteSpace: "nowrap",
-        }}
-      >
-        🔒 Zero Upload
-      </div>
-      <div
-        style={{
-          position: "absolute",
-          bottom: -10,
-          left: -20,
-          background: "var(--surface)",
-          border: "1px solid rgba(0,204,255,0.3)",
-          borderRadius: 20,
-          padding: "6px 12px",
-          fontSize: 11,
-          fontWeight: 700,
-          color: "#00ccff",
-          boxShadow: "0 4px 16px rgba(0,204,255,0.2)",
-          animation: "float 4s ease-in-out infinite 1.5s",
-          whiteSpace: "nowrap",
-        }}
-      >
-        ⚡ Instant
       </div>
     </div>
   );
@@ -333,7 +137,7 @@ export default function HomePage() {
           white-space: nowrap;
         }
         .filter-tab:hover { border-color: var(--border-2); color: var(--text); }
-        .filter-tab.active { background: var(--green); border-color: var(--green); color: #050505; }
+        .filter-tab.active { background: var(--green); border-color: var(--green); color: var(--on-green); }
         .tool-card {
           display: flex;
           flex-direction: column;
@@ -357,6 +161,49 @@ export default function HomePage() {
           transition: border-color 0.2s, transform 0.2s;
         }
         .feature-card:hover { border-color: var(--border-2); transform: translateY(-2px); }
+
+        /* Hero privacy manifest */
+        .hero-manifest {
+          width: 320px;
+          max-width: 100%;
+          background: var(--surface);
+          border: 1px solid var(--border);
+          border-radius: var(--radius-lg);
+          box-shadow: var(--shadow-lg);
+          overflow: hidden;
+          font-family: var(--font-mono);
+        }
+        .hero-manifest-head {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          padding: 12px 16px;
+          background: var(--surface-2);
+          border-bottom: 1px solid var(--border);
+        }
+        .hero-manifest-dot {
+          width: 8px; height: 8px; border-radius: 50%;
+          background: var(--green);
+          box-shadow: 0 0 0 3px rgba(45,212,167,0.15);
+        }
+        .hero-manifest-title {
+          font-size: 12px; color: var(--text-muted); letter-spacing: 0.02em;
+        }
+        .hero-manifest-body { padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+        .hero-manifest-row {
+          display: flex; align-items: center; gap: 8px; font-size: 12.5px;
+        }
+        .hero-manifest-key { color: var(--text-muted); flex-shrink: 0; }
+        .hero-manifest-line { flex: 1; height: 1px; background: var(--border); }
+        .hero-manifest-val { color: var(--text-2); flex-shrink: 0; }
+        .hero-manifest-check { color: var(--green); flex-shrink: 0; }
+        .hero-manifest-foot {
+          display: flex; align-items: center; gap: 8px;
+          margin-top: 4px; padding-top: 14px;
+          border-top: 1px solid var(--border);
+          font-size: 12px; color: var(--text-2);
+        }
+        .hero-manifest-foot-icon { font-size: 14px; }
       `}</style>
 
       <NavBar currentPath={location.pathname} />
@@ -379,7 +226,7 @@ export default function HomePage() {
               width: 800,
               height: 600,
               background:
-                "radial-gradient(ellipse at center, rgba(0,255,136,0.06) 0%, rgba(124,58,237,0.04) 40%, transparent 70%)",
+                "radial-gradient(ellipse at center, rgba(45,212,167,0.06) 0%, rgba(167,139,250,0.04) 40%, transparent 70%)",
               pointerEvents: "none",
             }}
           />
@@ -415,11 +262,12 @@ export default function HomePage() {
                   gap: 8,
                   padding: "6px 14px",
                   borderRadius: 20,
-                  background: "rgba(0,255,136,0.08)",
-                  border: "1px solid rgba(0,255,136,0.2)",
+                  background: "var(--surface-2)",
+                  border: "1px solid var(--border)",
                   fontSize: 12,
-                  fontWeight: 700,
-                  color: "var(--green)",
+                  fontWeight: 600,
+                  fontFamily: "var(--font-mono)",
+                  color: "var(--text-2)",
                   marginBottom: 24,
                   letterSpacing: "0.04em",
                 }}
@@ -434,39 +282,23 @@ export default function HomePage() {
                     display: "inline-block",
                   }}
                 />
-                FREE · OPEN SOURCE · PRIVACY-FIRST
+                free · open source · private
               </div>
 
               <h1
                 style={{
-                  fontSize: "clamp(36px, 5.5vw, 64px)",
-                  fontWeight: 900,
-                  lineHeight: 1.05,
-                  letterSpacing: "-0.03em",
+                  fontFamily: "var(--font-display)",
+                  fontSize: "clamp(34px, 5.4vw, 62px)",
+                  fontWeight: 600,
+                  lineHeight: 1.02,
+                  letterSpacing: "-0.04em",
                   marginBottom: 20,
+                  color: "var(--text)",
                 }}
               >
-                <span
-                  style={{
-                    background:
-                      "linear-gradient(135deg, var(--text) 0%, var(--text-2) 100%)",
-                    WebkitBackgroundClip: "text",
-                    WebkitTextFillColor: "transparent",
-                  }}
-                >
-                  PDF tools that
-                </span>
+                PDF tools that never
                 <br />
-                <span
-                  style={{
-                    background:
-                      "linear-gradient(135deg, var(--green) 0%, #00ccff 100%)",
-                    WebkitBackgroundClip: "text",
-                    WebkitTextFillColor: "transparent",
-                  }}
-                >
-                  never see your files.
-                </span>
+                see your <span style={{ color: "var(--green)" }}>files</span>.
               </h1>
 
               <p
@@ -479,14 +311,14 @@ export default function HomePage() {
                 }}
               >
                 <strong style={{ color: "var(--text)" }}>
-                  {TOOL_COUNT}+ powerful PDF utilities
+                  {TOOL_COUNT} PDF utilities
                 </strong>{" "}
-                — compress, convert, edit, sign, merge, split, watermark and
-                more. Everything runs{" "}
+                to compress, convert, edit, sign, merge, split, and watermark.
+                Every one runs{" "}
                 <strong style={{ color: "var(--text)" }}>
-                  100% in your browser
+                  entirely in your browser
                 </strong>
-                . Your files never touch a server.
+                . Nothing is ever uploaded.
               </p>
 
               <div
@@ -497,89 +329,34 @@ export default function HomePage() {
                   marginBottom: 40,
                 }}
               >
-                <Link
-                  to="/compress"
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: 8,
-                    padding: "13px 28px",
-                    borderRadius: "var(--radius-md)",
-                    background: "var(--green)",
-                    color: "#050505",
-                    fontWeight: 700,
-                    fontSize: 15,
-                    textDecoration: "none",
-                    boxShadow: "0 4px 20px rgba(0,255,136,0.35)",
-                    transition: "all 0.2s",
-                  }}
-                  onMouseEnter={(e) => {
-                    (e.currentTarget as HTMLElement).style.transform =
-                      "translateY(-2px)";
-                    (e.currentTarget as HTMLElement).style.boxShadow =
-                      "0 8px 28px rgba(0,255,136,0.5)";
-                  }}
-                  onMouseLeave={(e) => {
-                    (e.currentTarget as HTMLElement).style.transform = "none";
-                    (e.currentTarget as HTMLElement).style.boxShadow =
-                      "0 4px 20px rgba(0,255,136,0.35)";
-                  }}
-                >
-                  🚀 Try it free
+                <Link to="/compress" className="btn btn-primary btn-lg">
+                  Compress a PDF
                 </Link>
-                <a
-                  href="#tools"
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: 8,
-                    padding: "13px 24px",
-                    borderRadius: "var(--radius-md)",
-                    background: "var(--surface)",
-                    color: "var(--text)",
-                    fontWeight: 600,
-                    fontSize: 15,
-                    textDecoration: "none",
-                    border: "1px solid var(--border)",
-                    transition: "all 0.2s",
-                  }}
-                  onMouseEnter={(e) => {
-                    (e.currentTarget as HTMLElement).style.borderColor =
-                      "var(--border-2)";
-                    (e.currentTarget as HTMLElement).style.background =
-                      "var(--surface-2)";
-                  }}
-                  onMouseLeave={(e) => {
-                    (e.currentTarget as HTMLElement).style.borderColor =
-                      "var(--border)";
-                    (e.currentTarget as HTMLElement).style.background =
-                      "var(--surface)";
-                  }}
-                >
+                <a href="#tools" className="btn btn-secondary btn-lg">
                   Browse {TOOL_COUNT} tools ↓
                 </a>
               </div>
 
               <div style={{ display: "flex", gap: 20, flexWrap: "wrap" }}>
-                {[
-                  { icon: "🛡", label: "No uploads ever" },
-                  { icon: "🔓", label: "No account needed" },
-                  { icon: "⚡", label: "Instant processing" },
-                ].map(({ icon, label }) => (
-                  <div
-                    key={label}
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: 6,
-                      fontSize: 13,
-                      color: "var(--text-muted)",
-                    }}
-                  >
-                    <span>{icon}</span>
-                    <span>{label}</span>
-                  </div>
-                ))}
+                {["No uploads, ever", "No account needed", "Works offline"].map(
+                  (label) => (
+                    <div
+                      key={label}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 7,
+                        fontSize: 13,
+                        color: "var(--text-muted)",
+                      }}
+                    >
+                      <span style={{ color: "var(--green)", fontWeight: 700 }}>
+                        ✓
+                      </span>
+                      <span>{label}</span>
+                    </div>
+                  ),
+                )}
               </div>
             </div>
 
@@ -591,7 +368,7 @@ export default function HomePage() {
                 justifyContent: "center",
               }}
             >
-              <FloatingPdfAsset />
+              <PrivacyManifest />
             </div>
           </div>
         </section>
@@ -625,7 +402,7 @@ export default function HomePage() {
                 <div
                   style={{
                     fontSize: "clamp(24px, 4vw, 36px)",
-                    fontWeight: 900,
+                    fontWeight: 700,
                     color: "var(--green)",
                     lineHeight: 1,
                   }}
@@ -661,7 +438,7 @@ export default function HomePage() {
               <h2
                 style={{
                   fontSize: "clamp(22px, 3vw, 32px)",
-                  fontWeight: 800,
+                  fontWeight: 700,
                   color: "var(--text)",
                   marginBottom: 8,
                 }}
@@ -717,7 +494,7 @@ export default function HomePage() {
                       top: 16,
                       right: 16,
                       fontSize: 48,
-                      fontWeight: 900,
+                      fontWeight: 700,
                       color: "var(--border)",
                       lineHeight: 1,
                       userSelect: "none",
@@ -764,7 +541,7 @@ export default function HomePage() {
               <h2
                 style={{
                   fontSize: "clamp(22px, 3vw, 32px)",
-                  fontWeight: 800,
+                  fontWeight: 700,
                   color: "var(--text)",
                   marginBottom: 8,
                 }}
@@ -779,7 +556,7 @@ export default function HomePage() {
                   margin: "0 auto",
                 }}
               >
-                Everything you need to work with PDFs — free, private, instant.
+                Everything you need to work with PDFs. Free, private, instant.
                 No uploads, no accounts.
               </p>
             </div>
@@ -911,7 +688,7 @@ export default function HomePage() {
               <h2
                 style={{
                   fontSize: "clamp(22px, 3vw, 32px)",
-                  fontWeight: 800,
+                  fontWeight: 700,
                   color: "var(--text)",
                   marginBottom: 8,
                 }}
@@ -939,7 +716,7 @@ export default function HomePage() {
               {[
                 {
                   icon: "🛡",
-                  color: "#00ff88",
+                  color: "#2dd4a7",
                   title: "Zero server uploads",
                   desc: "Your files never leave your device. All processing happens in your browser using WebAssembly and pdf-lib.",
                 },
@@ -953,11 +730,11 @@ export default function HomePage() {
                   icon: "🔓",
                   color: "#00ccff",
                   title: "No account required",
-                  desc: "Open a tool, use it, download your file. No sign-up, no email, no subscription — ever.",
+                  desc: "Open a tool, use it, download your file. No sign-up, no email, no subscription, ever.",
                 },
                 {
                   icon: "📱",
-                  color: "#7c3aed",
+                  color: "#a78bfa",
                   title: "Works offline",
                   desc: "Install as a PWA and use all tools without an internet connection. Your data stays on your device.",
                 },
@@ -1027,8 +804,8 @@ export default function HomePage() {
               maxWidth: 900,
               margin: "0 auto",
               background:
-                "linear-gradient(135deg, rgba(0,255,136,0.04) 0%, rgba(124,58,237,0.04) 100%)",
-              border: "1px solid rgba(0,255,136,0.15)",
+                "linear-gradient(135deg, rgba(45,212,167,0.05) 0%, rgba(167,139,250,0.05) 100%)",
+              border: "1px solid var(--border)",
               borderRadius: "var(--radius-xl)",
               padding: "clamp(32px, 5vw, 56px)",
               textAlign: "center",
@@ -1045,7 +822,7 @@ export default function HomePage() {
                 width: 400,
                 height: 300,
                 background:
-                  "radial-gradient(ellipse, rgba(0,255,136,0.08) 0%, transparent 70%)",
+                  "radial-gradient(ellipse, rgba(45,212,167,0.07) 0%, transparent 70%)",
                 pointerEvents: "none",
               }}
             />
@@ -1053,12 +830,12 @@ export default function HomePage() {
             <h2
               style={{
                 fontSize: "clamp(22px, 3vw, 32px)",
-                fontWeight: 800,
+                fontWeight: 700,
                 color: "var(--text)",
                 marginBottom: 12,
               }}
             >
-              Your privacy is the product.
+              Your privacy is the whole point.
             </h2>
             <p
               style={{
@@ -1069,9 +846,10 @@ export default function HomePage() {
                 margin: "0 auto 32px",
               }}
             >
-              Most PDF tools upload your files to their servers. AuroraPDF is
-              different — every operation runs in your browser using
-              WebAssembly. We literally cannot see your files.
+              Most PDF tools quietly upload your files to their servers.
+              AuroraPDF runs every operation in your browser with WebAssembly,
+              so the files stay with you. There is no server that could see
+              them.
             </p>
             <div
               style={{
@@ -1095,10 +873,10 @@ export default function HomePage() {
                     gap: 8,
                     padding: "8px 16px",
                     borderRadius: 20,
-                    background: "rgba(0,255,136,0.06)",
-                    border: "1px solid rgba(0,255,136,0.15)",
+                    background: "var(--surface-2)",
+                    border: "1px solid var(--border)",
                     fontSize: 13,
-                    color: "var(--green)",
+                    color: "var(--text-2)",
                     fontWeight: 600,
                   }}
                 >

@@ -282,7 +282,7 @@ export default function FormBuilderPage() {
                       height: field.height,
                       border: `2px solid ${
                         vm.selectedFieldId === field.id
-                          ? "var(--green, #00ff88)"
+                          ? "var(--green, #2dd4a7)"
                           : "rgba(0,150,255,0.7)"
                       }`,
                       background: "rgba(0,150,255,0.08)",

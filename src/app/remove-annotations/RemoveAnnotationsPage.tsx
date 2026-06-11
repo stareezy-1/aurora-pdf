@@ -59,8 +59,8 @@ export default function RemoveAnnotationsPage() {
           {vm.totalAnnotations === 0 ? (
             <div
               style={{
-                background: "rgba(0,255,136,0.06)",
-                border: "1px solid rgba(0,255,136,0.2)",
+                background: "rgba(45,212,167,0.06)",
+                border: "1px solid rgba(45,212,167,0.2)",
                 borderRadius: "var(--radius-md)",
                 padding: "10px 14px",
                 fontSize: 13,

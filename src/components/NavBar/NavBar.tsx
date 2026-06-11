@@ -179,7 +179,7 @@ export function NavBar({ currentPath: _currentPath }: NavBarProps) {
           padding: compact ? "8px 12px" : "5px 12px",
           borderRadius: "var(--radius-sm)",
           color: active ? "var(--green)" : "var(--text-2)",
-          background: active ? "rgba(0,255,136,0.1)" : "transparent",
+          background: active ? "rgba(45,212,167,0.1)" : "transparent",
           transition: "all 0.15s",
           whiteSpace: "nowrap" as const,
           flexShrink: 0,
@@ -242,16 +242,23 @@ export function NavBar({ currentPath: _currentPath }: NavBarProps) {
           <span
             style={{
               fontSize: 20,
-              fontWeight: 800,
-              background:
-                "linear-gradient(135deg, var(--green), var(--purple))",
-              WebkitBackgroundClip: "text",
-              WebkitTextFillColor: "transparent",
+              fontWeight: 700,
+              fontFamily: "var(--font-display)",
+              letterSpacing: "-0.03em",
+              color: "var(--green)",
             }}
           >
             Aurora
           </span>
-          <span style={{ fontSize: 20, fontWeight: 800, color: "var(--text)" }}>
+          <span
+            style={{
+              fontSize: 20,
+              fontWeight: 700,
+              fontFamily: "var(--font-display)",
+              letterSpacing: "-0.03em",
+              color: "var(--text)",
+            }}
+          >
             PDF
           </span>
         </Link>
@@ -371,8 +378,8 @@ export function NavBar({ currentPath: _currentPath }: NavBarProps) {
                 gap: 5,
                 padding: "5px 12px",
                 borderRadius: "var(--radius-sm)",
-                background: "rgba(0,255,136,0.1)",
-                border: "1px solid rgba(0,255,136,0.3)",
+                background: "rgba(45,212,167,0.1)",
+                border: "1px solid rgba(45,212,167,0.3)",
                 color: "var(--green)",
                 fontSize: 12,
                 fontWeight: 600,
@@ -443,17 +450,22 @@ export function NavBar({ currentPath: _currentPath }: NavBarProps) {
             <span
               style={{
                 fontSize: 18,
-                fontWeight: 800,
-                background:
-                  "linear-gradient(135deg, var(--green), var(--purple))",
-                WebkitBackgroundClip: "text",
-                WebkitTextFillColor: "transparent",
+                fontWeight: 700,
+                fontFamily: "var(--font-display)",
+                letterSpacing: "-0.03em",
+                color: "var(--green)",
               }}
             >
               Aurora
             </span>
             <span
-              style={{ fontSize: 18, fontWeight: 800, color: "var(--text)" }}
+              style={{
+                fontSize: 18,
+                fontWeight: 700,
+                fontFamily: "var(--font-display)",
+                letterSpacing: "-0.03em",
+                color: "var(--text)",
+              }}
             >
               PDF
             </span>
@@ -576,8 +588,8 @@ export function NavBar({ currentPath: _currentPath }: NavBarProps) {
               className="btn"
               style={{
                 width: "100%",
-                background: "rgba(0,255,136,0.1)",
-                border: "1px solid rgba(0,255,136,0.3)",
+                background: "rgba(45,212,167,0.1)",
+                border: "1px solid rgba(45,212,167,0.3)",
                 color: "var(--green)",
                 fontWeight: 600,
               }}

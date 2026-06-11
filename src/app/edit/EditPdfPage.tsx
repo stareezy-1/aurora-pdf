@@ -656,7 +656,7 @@ export default function EditPdfPage() {
                       border: "1px solid var(--border)",
                       background:
                         vm.activeTool === id
-                          ? "rgba(0,255,136,0.12)"
+                          ? "rgba(45,212,167,0.12)"
                           : "var(--surface-2)",
                       color:
                         vm.activeTool === id ? "var(--green)" : "var(--text-2)",
@@ -1055,7 +1055,7 @@ export default function EditPdfPage() {
                             border: "1px solid var(--border)",
                             background:
                               vm.shapeType === t
-                                ? "rgba(0,255,136,0.12)"
+                                ? "rgba(45,212,167,0.12)"
                                 : "var(--surface-2)",
                             color:
                               vm.shapeType === t
@@ -1471,7 +1471,7 @@ export default function EditPdfPage() {
                           border: "1px solid var(--border)",
                           background:
                             vm.pageNumFormat === fmt
-                              ? "rgba(0,255,136,0.12)"
+                              ? "rgba(45,212,167,0.12)"
                               : "var(--surface-2)",
                           color:
                             vm.pageNumFormat === fmt
@@ -1653,7 +1653,7 @@ export default function EditPdfPage() {
                       cursor: "pointer",
                       background:
                         vm.currentPage === i
-                          ? "rgba(0,255,136,0.1)"
+                          ? "rgba(45,212,167,0.1)"
                           : "transparent",
                       border:
                         vm.currentPage === i
@@ -1916,7 +1916,7 @@ export default function EditPdfPage() {
                       <path
                         d="M 10 0 L 0 0 0 10"
                         fill="none"
-                        stroke="var(--green, #00ff88)"
+                        stroke="var(--green, #2dd4a7)"
                         strokeWidth="0.5"
                       />
                     </pattern>

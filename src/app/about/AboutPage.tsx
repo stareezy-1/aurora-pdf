@@ -2,7 +2,7 @@ import { ToolLayout } from "@/components/ToolLayout/ToolLayout";
 import { usePageTitle } from "@/hooks/usePageTitle";
 
 export default function AboutPage() {
-  usePageTitle("About — AuroraPDF");
+  usePageTitle("About AuroraPDF");
 
   return (
     <ToolLayout toolName="About">
@@ -17,7 +17,8 @@ export default function AboutPage() {
           <h1
             style={{
               fontSize: "clamp(28px, 4vw, 40px)",
-              fontWeight: 900,
+              fontFamily: "var(--font-display)",
+              fontWeight: 700,
               color: "var(--text)",
               marginBottom: 8,
             }}
@@ -31,7 +32,7 @@ export default function AboutPage() {
               marginBottom: 40,
             }}
           >
-            Free, privacy-first PDF tools built for everyone.
+            Free, privacy-first PDF tools that run entirely in your browser.
           </p>
 
           {/* Creator card */}
@@ -59,13 +60,14 @@ export default function AboutPage() {
                   width: 64,
                   height: 64,
                   borderRadius: "50%",
-                  background: "linear-gradient(135deg, var(--green), #00ccff)",
+                  background:
+                    "linear-gradient(135deg, var(--green), var(--purple))",
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "center",
                   fontSize: 24,
-                  fontWeight: 900,
-                  color: "#050505",
+                  fontWeight: 700,
+                  color: "var(--on-green)",
                   flexShrink: 0,
                 }}
                 aria-hidden="true"
@@ -76,7 +78,7 @@ export default function AboutPage() {
                 <div
                   style={{
                     fontSize: 20,
-                    fontWeight: 800,
+                    fontWeight: 700,
                     color: "var(--text)",
                     marginBottom: 2,
                   }}
@@ -107,9 +109,10 @@ export default function AboutPage() {
                 marginBottom: 20,
               }}
             >
-              AuroraPDF was built out of frustration with PDF tools that upload
-              your files to remote servers. Every operation in AuroraPDF runs
-              100% in your browser — your files never leave your device.
+              AuroraPDF started with a simple frustration: most PDF tools upload
+              your files to a remote server before they do anything. Every
+              operation in AuroraPDF runs entirely in your browser, so your
+              files never leave your device.
             </p>
 
             <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
@@ -123,8 +126,8 @@ export default function AboutPage() {
                   gap: 6,
                   padding: "8px 16px",
                   borderRadius: "var(--radius-md)",
-                  background: "rgba(0,255,136,0.08)",
-                  border: "1px solid rgba(0,255,136,0.2)",
+                  background: "rgba(45,212,167,0.08)",
+                  border: "1px solid rgba(45,212,167,0.2)",
                   color: "var(--green)",
                   fontSize: 13,
                   fontWeight: 600,
@@ -168,7 +171,8 @@ export default function AboutPage() {
             <h2
               style={{
                 fontSize: 18,
-                fontWeight: 800,
+                fontFamily: "var(--font-display)",
+                fontWeight: 700,
                 color: "var(--text)",
                 marginBottom: 12,
               }}
@@ -184,8 +188,8 @@ export default function AboutPage() {
               }}
             >
               Most online PDF tools send your documents to a server for
-              processing. This means your sensitive files — contracts, medical
-              records, financial documents — pass through someone else's
+              processing. That means your sensitive files (contracts, medical
+              records, financial statements) pass through someone else's
               infrastructure.
             </p>
             <p
@@ -195,10 +199,10 @@ export default function AboutPage() {
                 lineHeight: 1.7,
               }}
             >
-              AuroraPDF uses WebAssembly and modern browser APIs to process
-              everything locally. We literally cannot see your files because
-              they never reach our servers. No account required, no data stored,
-              no analytics on your documents.
+              AuroraPDF uses WebAssembly and modern browser APIs to do all the
+              work locally. We cannot see your files because they never reach
+              our servers. No account required, no data stored, no analytics on
+              your documents.
             </p>
           </div>
         </div>

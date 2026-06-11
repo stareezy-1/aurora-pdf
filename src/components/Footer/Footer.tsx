@@ -118,17 +118,22 @@ export function Footer() {
               <span
                 style={{
                   fontSize: 22,
-                  fontWeight: 800,
-                  background:
-                    "linear-gradient(135deg, var(--green), var(--purple))",
-                  WebkitBackgroundClip: "text",
-                  WebkitTextFillColor: "transparent",
+                  fontWeight: 700,
+                  fontFamily: "var(--font-display)",
+                  letterSpacing: "-0.03em",
+                  color: "var(--green)",
                 }}
               >
                 Aurora
               </span>
               <span
-                style={{ fontSize: 22, fontWeight: 800, color: "var(--text)" }}
+                style={{
+                  fontSize: 22,
+                  fontWeight: 700,
+                  fontFamily: "var(--font-display)",
+                  letterSpacing: "-0.03em",
+                  color: "var(--text)",
+                }}
               >
                 PDF
               </span>
@@ -143,7 +148,7 @@ export function Footer() {
               }}
             >
               A free, privacy-first PDF utility suite with 50+ tools. All
-              processing happens locally in your browser — your files never
+              processing happens locally in your browser, so your files never
               leave your device.
             </p>
             <div
@@ -152,8 +157,8 @@ export function Footer() {
                 alignItems: "center",
                 gap: 8,
                 padding: "8px 14px",
-                background: "rgba(0,255,136,0.08)",
-                border: "1px solid rgba(0,255,136,0.2)",
+                background: "var(--surface-2)",
+                border: "1px solid var(--border)",
                 borderRadius: "var(--radius-md)",
                 width: "fit-content",
                 marginBottom: 16,
@@ -176,24 +181,24 @@ export function Footer() {
                 gap: 8,
                 padding: "9px 16px",
                 borderRadius: "var(--radius-md)",
-                background: "linear-gradient(135deg, var(--purple), #9333ea)",
-                color: "#fff",
+                background: "var(--purple)",
+                color: "var(--bg)",
                 textDecoration: "none",
                 fontSize: 13,
                 fontWeight: 600,
-                boxShadow: "0 4px 14px rgba(124,58,237,0.35)",
+                boxShadow: "var(--shadow-md)",
                 transition: "all 0.2s",
               }}
               onMouseEnter={(e) => {
                 (e.currentTarget as HTMLElement).style.transform =
                   "translateY(-2px)";
                 (e.currentTarget as HTMLElement).style.boxShadow =
-                  "0 6px 20px rgba(124,58,237,0.5)";
+                  "var(--shadow-lg)";
               }}
               onMouseLeave={(e) => {
                 (e.currentTarget as HTMLElement).style.transform = "none";
                 (e.currentTarget as HTMLElement).style.boxShadow =
-                  "0 4px 14px rgba(124,58,237,0.35)";
+                  "var(--shadow-md)";
               }}
             >
               <span style={{ fontSize: 16 }}>🌐</span>
@@ -384,8 +389,7 @@ export function Footer() {
             </svg>
             GitHub
           </a>
-          <span style={{ color: "var(--border-2)", margin: "0 4px" }}>·</span>
-          <span>UI by</span>
+          <span style={{ marginLeft: 14 }}>UI by</span>
           <a
             href={config.uiAppUrl}
             target="_blank"

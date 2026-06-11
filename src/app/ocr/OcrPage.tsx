@@ -42,7 +42,7 @@ function getLangFlag(code: string): string {
 }
 
 function confidenceColor(score: number): string {
-  if (score >= 80) return "var(--green, #00ff88)";
+  if (score >= 80) return "var(--green, #2dd4a7)";
   if (score >= 50) return "#f59e0b";
   return "#ef4444";
 }
@@ -459,7 +459,7 @@ export default function OcrPage() {
                     aria-label="Copy all text to clipboard"
                     style={{
                       background: vm.copied
-                        ? "rgba(0,255,136,0.15)"
+                        ? "rgba(45,212,167,0.15)"
                         : "var(--surface-3)",
                       color: vm.copied ? "var(--green)" : "var(--text)",
                       border: `1px solid ${

@@ -135,8 +135,8 @@ export function OcrSplitPreview({
                     top: `${top}%`,
                     width: `${width}%`,
                     height: `${height}%`,
-                    background: "rgba(0,255,136,0.15)",
-                    border: "1px solid rgba(0,255,136,0.4)",
+                    background: "rgba(45,212,167,0.15)",
+                    border: "1px solid rgba(45,212,167,0.4)",
                     cursor: "default",
                     boxSizing: "border-box",
                   }}

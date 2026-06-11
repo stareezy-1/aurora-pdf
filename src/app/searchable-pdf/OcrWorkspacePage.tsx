@@ -284,7 +284,7 @@ export function OcrWorkspacePage({ file, onReset }: OcrWorkspacePageProps) {
                         borderRadius: 99,
                         background:
                           page.status === "done"
-                            ? "rgba(0,255,136,0.15)"
+                            ? "rgba(45,212,167,0.15)"
                             : page.status === "error"
                               ? "rgba(239,68,68,0.15)"
                               : "rgba(245,158,11,0.15)",

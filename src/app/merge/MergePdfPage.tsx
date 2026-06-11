@@ -82,7 +82,7 @@ export default function MergePdfPage() {
                   padding: "10px 12px",
                   background:
                     vm.dragOver === idx
-                      ? "rgba(0,255,136,0.08)"
+                      ? "rgba(45,212,167,0.08)"
                       : "var(--surface-2)",
                   border:
                     vm.dragOver === idx

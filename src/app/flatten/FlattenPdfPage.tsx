@@ -104,8 +104,8 @@ export default function FlattenPdfPage() {
               <div
                 style={{
                   padding: "10px 16px",
-                  background: "rgba(0,255,136,0.08)",
-                  border: "1px solid rgba(0,255,136,0.3)",
+                  background: "rgba(45,212,167,0.08)",
+                  border: "1px solid rgba(45,212,167,0.3)",
                   borderRadius: "var(--radius-md)",
                   fontSize: 13,
                 }}

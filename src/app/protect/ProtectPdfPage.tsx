@@ -18,7 +18,7 @@ const STRENGTH_LABEL: Record<PasswordStrength, string> = {
 const STRENGTH_COLOR: Record<PasswordStrength, string> = {
   weak: "#ff4444",
   medium: "#ffaa00",
-  strong: "#00ff88",
+  strong: "#2dd4a7",
 };
 
 const STRENGTH_WIDTH: Record<PasswordStrength, string> = {
@@ -389,7 +389,7 @@ export default function ProtectPdfPage() {
                         borderRadius: "var(--radius-md)",
                         border: "1px solid var(--border)",
                         background: vm.permissions[key]
-                          ? "rgba(124,58,237,0.08)"
+                          ? "rgba(167,139,250,0.08)"
                           : "var(--surface-2)",
                       }}
                     >

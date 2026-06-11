@@ -168,9 +168,9 @@ export default function MultiToolPage() {
                         ? "2px solid var(--green)"
                         : "1px solid var(--border)",
                       background: vm.selectedKeys.has(page.key)
-                        ? "rgba(0,255,136,0.08)"
+                        ? "rgba(45,212,167,0.08)"
                         : vm.dragSrc === idx
-                        ? "rgba(0,255,136,0.04)"
+                        ? "rgba(45,212,167,0.04)"
                         : "var(--surface-2)",
                       cursor: "grab",
                       userSelect: "none",

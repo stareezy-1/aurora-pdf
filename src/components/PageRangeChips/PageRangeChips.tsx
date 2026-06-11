@@ -82,7 +82,7 @@ export function PageRangeChips({ rangeStr, pageCount }: PageRangeChipsProps) {
             style={{
               ...chipBase,
               background: isIncluded
-                ? "rgba(0,255,136,0.15)"
+                ? "rgba(45,212,167,0.15)"
                 : "var(--surface-3)",
               color: isIncluded ? "var(--green)" : "var(--text-muted)",
             }}

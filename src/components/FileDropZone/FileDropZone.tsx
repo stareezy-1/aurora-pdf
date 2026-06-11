@@ -118,7 +118,7 @@ export function FileDropZone({
   } else if (isDragging) {
     borderColor = "var(--green)";
     borderStyle = "solid";
-    bgColor = "rgba(0,255,136,0.06)";
+    bgColor = "rgba(45,212,167,0.06)";
     boxShadow = "var(--glow-green)";
     scaleTransform = "scale(1.025)";
   }
@@ -170,7 +170,7 @@ export function FileDropZone({
           width: 56,
           height: 56,
           borderRadius: "var(--radius-lg)",
-          background: isDragging ? "rgba(0,255,136,0.15)" : "var(--surface-2)",
+          background: isDragging ? "rgba(45,212,167,0.15)" : "var(--surface-2)",
           display: "flex",
           alignItems: "center",
           justifyContent: "center",

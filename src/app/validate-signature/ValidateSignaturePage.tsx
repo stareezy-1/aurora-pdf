@@ -11,8 +11,8 @@ const STATUS_CONFIG: Record<
 > = {
   valid: {
     label: "Valid",
-    color: "rgba(0,255,136,1)",
-    bg: "rgba(0,255,136,0.08)",
+    color: "rgba(45,212,167,1)",
+    bg: "rgba(45,212,167,0.08)",
     icon: "✅",
   },
   invalid: {

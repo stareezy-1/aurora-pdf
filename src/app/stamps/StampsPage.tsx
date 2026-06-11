@@ -310,7 +310,7 @@ export default function StampsPage() {
                       transformOrigin: "center center",
                       border: `2px solid ${
                         vm.selectedId === p.id
-                          ? "var(--green, #00ff88)"
+                          ? "var(--green, #2dd4a7)"
                           : "rgba(0,150,255,0.5)"
                       }`,
                       cursor: "pointer",

@@ -246,7 +246,7 @@ export function ClearModal({ filename, onComplete }: ClearModalProps) {
                 width: 72,
                 height: 72,
                 borderRadius: "50%",
-                background: "rgba(0,255,136,0.12)",
+                background: "rgba(45,212,167,0.12)",
                 border: "2px solid var(--green)",
                 display: "flex",
                 alignItems: "center",

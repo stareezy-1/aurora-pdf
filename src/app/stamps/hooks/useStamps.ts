@@ -51,8 +51,8 @@ const BUILT_IN_STAMPS: Array<{
   {
     id: "CONFIDENTIAL",
     label: "CONFIDENTIAL",
-    color: "#7c3aed",
-    bg: "rgba(124,58,237,0.1)",
+    color: "#a78bfa",
+    bg: "rgba(167,139,250,0.1)",
   },
   {
     id: "REJECTED",

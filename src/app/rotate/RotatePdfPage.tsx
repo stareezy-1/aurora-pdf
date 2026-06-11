@@ -118,7 +118,7 @@ export default function RotatePdfPage() {
                           : "1px solid var(--border)",
                       background:
                         rotation !== 0
-                          ? "rgba(0,255,136,0.06)"
+                          ? "rgba(45,212,167,0.06)"
                           : "var(--surface-2)",
                     }}
                   >

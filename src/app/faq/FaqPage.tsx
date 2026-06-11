@@ -33,7 +33,7 @@ const FAQ_ENTRIES: FaqEntry[] = [
   {
     question: "How does the Searchable PDF OCR tool work?",
     answer:
-      "The Searchable PDF OCR tool uses Tesseract.js — an open-source OCR engine compiled to WebAssembly — to analyse image-based PDF pages entirely in your browser. It detects text in scanned images and embeds an invisible text layer into the PDF, making the content searchable and selectable without uploading your file anywhere.",
+      "The Searchable PDF OCR tool uses Tesseract.js (an open-source OCR engine compiled to WebAssembly) to analyse image-based PDF pages entirely in your browser. It detects text in scanned images and embeds an invisible text layer into the PDF, making the content searchable and selectable without uploading your file anywhere.",
   },
   {
     question: "Who built AuroraPDF?",
@@ -123,7 +123,7 @@ function FaqItem({ entry, index }: { entry: FaqEntry; index: number }) {
 }
 
 export default function FaqPage() {
-  usePageTitle("FAQ — AuroraPDF");
+  usePageTitle("FAQ");
 
   return (
     <ToolLayout toolName="FAQ">
@@ -138,7 +138,8 @@ export default function FaqPage() {
           <h1
             style={{
               fontSize: "clamp(28px, 4vw, 40px)",
-              fontWeight: 900,
+              fontFamily: "var(--font-display)",
+              fontWeight: 700,
               color: "var(--text)",
               marginBottom: 8,
             }}

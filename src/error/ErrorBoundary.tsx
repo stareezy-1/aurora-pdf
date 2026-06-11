@@ -34,7 +34,7 @@ export class ErrorBoundary extends React.Component<
             flexDirection: "column",
             alignItems: "center",
             justifyContent: "center",
-            background: "#050505",
+            background: "#080d12",
             color: "#fff",
             gap: 16,
             padding: 24,
@@ -50,8 +50,8 @@ export class ErrorBoundary extends React.Component<
             onClick={() => window.location.reload()}
             aria-label="Reload the application"
             style={{
-              background: "#00ff88",
-              color: "#050505",
+              background: "#2dd4a7",
+              color: "var(--on-green)",
               border: "none",
               borderRadius: 8,
               padding: "10px 24px",

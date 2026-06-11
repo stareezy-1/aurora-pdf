@@ -8,32 +8,36 @@
 }
 
 :root {
-  --bg: #050505;
-  --surface: #0f0f1a;
-  --surface-2: #1a1a2e;
-  --surface-3: #22223a;
-  --border: #2a2a3e;
-  --border-2: #3a3a52;
-  --text: #f0f0f8;
-  --text-2: #a0a0b8;
-  --text-muted: #606078;
-  --green: #00ff88;
-  --green-dim: #00cc6a;
-  --purple: #7c3aed;
-  --purple-dim: #6d28d9;
-  --amber: #f59e0b;
-  --red: #ef4444;
+  /* Aurora identity: teal-green + violet on tinted deep midnight, not pure
+     black with acid green. Escapes the banned near-black + single-accent look. */
+  --bg: #080d12;
+  --surface: #0e161d;
+  --surface-2: #152029;
+  --surface-3: #1d2b36;
+  --border: #20303b;
+  --border-2: #2c3f4c;
+  --text: #e9f1ef;
+  --text-2: #93a8ad;
+  --text-muted: #5e747c;
+  --green: #2dd4a7;
+  --green-dim: #22b48d;
+  --on-green: #04231a;
+  --purple: #a78bfa;
+  --purple-dim: #8b6ef0;
+  --amber: #f5b53f;
+  --red: #ff5c72;
   --radius-sm: 6px;
   --radius-md: 10px;
   --radius-lg: 16px;
   --radius-xl: 22px;
-  --font: "Inter", "Geist", system-ui, -apple-system, sans-serif;
+  --font: "Inter", system-ui, -apple-system, sans-serif;
+  --font-display: "Space Grotesk", "Inter", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", "Fira Code", monospace;
   --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.4);
   --shadow-md: 0 4px 16px rgba(0, 0, 0, 0.5);
   --shadow-lg: 0 8px 32px rgba(0, 0, 0, 0.6);
-  --glow-green: 0 0 20px rgba(0, 255, 136, 0.25);
-  --glow-purple: 0 0 20px rgba(124, 58, 237, 0.3);
+  --glow-green: 0 6px 22px rgba(45, 212, 167, 0.18);
+  --glow-purple: 0 6px 22px rgba(167, 139, 250, 0.2);
 
   /* Motion durations */
   --dur-instant: 100ms;
@@ -44,7 +48,7 @@
 
   /* Easings — spring-physics cubic-bezier approximations */
   --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
-  --ease-out: cubic-bezier(0, 0, 0.2, 1);
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-in: cubic-bezier(0.4, 0, 1, 1);
   --ease-inout: cubic-bezier(0.4, 0, 0.2, 1);
 
@@ -67,15 +71,27 @@
 }
 
 [data-theme="light"] {
-  --bg: #f4f4f8;
+  --bg: #f2f6f6;
   --surface: #ffffff;
-  --surface-2: #f0f0f8;
-  --surface-3: #e8e8f0;
-  --border: #d8d8e8;
-  --border-2: #c8c8d8;
-  --text: #0f0f1a;
-  --text-2: #404058;
-  --text-muted: #808098;
+  --surface-2: #eaf1f0;
+  --surface-3: #dde8e7;
+  --border: #d3dfde;
+  --border-2: #c0d0ce;
+  --text: #0b181d;
+  --text-2: #45595f;
+  --text-muted: #6f8389;
+  --green: #0d9b73;
+  --green-dim: #0a7d5d;
+  --on-green: #ffffff;
+  --purple: #6d4ad9;
+  --purple-dim: #5a3bc0;
+  --amber: #b9740a;
+  --red: #d6334b;
+  --shadow-sm: 0 1px 3px rgba(15, 26, 31, 0.08);
+  --shadow-md: 0 4px 16px rgba(15, 26, 31, 0.1);
+  --shadow-lg: 0 8px 32px rgba(15, 26, 31, 0.12);
+  --glow-green: 0 6px 22px rgba(13, 155, 115, 0.18);
+  --glow-purple: 0 6px 22px rgba(109, 74, 217, 0.18);
 }
 
 html {
@@ -87,6 +103,16 @@ body {
   color: var(--text);
   min-width: 320px;
   line-height: 1.6;
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  font-family: var(--font-display);
+  letter-spacing: -0.02em;
 }
 
 :focus-visible {
@@ -230,7 +256,7 @@ a {
 }
 .btn-primary {
   background: var(--green);
-  color: #050505;
+  color: var(--on-green);
 }
 .btn-primary:hover:not(:disabled) {
   transform: translateY(-2px);

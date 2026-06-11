@@ -40,7 +40,7 @@ const TERMS_SECTIONS: TermsSection[] = [
 ];
 
 export default function TermsPage() {
-  usePageTitle("Terms & Conditions — AuroraPDF");
+  usePageTitle("Terms & Conditions");
 
   return (
     <ToolLayout toolName="Terms & Conditions">
@@ -55,7 +55,8 @@ export default function TermsPage() {
           <h1
             style={{
               fontSize: "clamp(28px, 4vw, 40px)",
-              fontWeight: 900,
+              fontFamily: "var(--font-display)",
+              fontWeight: 700,
               color: "var(--text)",
               marginBottom: 8,
             }}
@@ -92,7 +93,8 @@ export default function TermsPage() {
                 <h2
                   style={{
                     fontSize: 16,
-                    fontWeight: 800,
+                    fontFamily: "var(--font-display)",
+                    fontWeight: 600,
                     color: "var(--text)",
                     marginBottom: 12,
                   }}

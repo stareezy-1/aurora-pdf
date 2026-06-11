@@ -90,23 +90,21 @@ export function PwaInstallModal({
                 width: 64,
                 height: 64,
                 borderRadius: 16,
-                background: "linear-gradient(135deg, #050505, #1a1a2e)",
+                background: "linear-gradient(135deg, #080d12, #152029)",
                 border: "1px solid var(--border)",
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
                 flexShrink: 0,
-                boxShadow: "0 4px 16px rgba(0,255,136,0.2)",
+                boxShadow: "0 4px 16px rgba(45,212,167,0.2)",
               }}
             >
               <span
                 style={{
                   fontSize: 36,
-                  fontWeight: 900,
-                  fontFamily: "system-ui,sans-serif",
-                  background: "linear-gradient(135deg, #00ff88, #7c3aed)",
-                  WebkitBackgroundClip: "text",
-                  WebkitTextFillColor: "transparent",
+                  fontWeight: 700,
+                  fontFamily: "var(--font-display)",
+                  color: "var(--green)",
                 }}
               >
                 A
@@ -171,8 +169,8 @@ export function PwaInstallModal({
                     height: 32,
                     borderRadius: 8,
                     flexShrink: 0,
-                    background: "rgba(0,255,136,0.08)",
-                    border: "1px solid rgba(0,255,136,0.15)",
+                    background: "rgba(45,212,167,0.08)",
+                    border: "1px solid rgba(45,212,167,0.15)",
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "center",
@@ -196,8 +194,8 @@ export function PwaInstallModal({
               gap: 8,
               padding: "10px 14px",
               borderRadius: 10,
-              background: "rgba(0,255,136,0.06)",
-              border: "1px solid rgba(0,255,136,0.15)",
+              background: "rgba(45,212,167,0.06)",
+              border: "1px solid rgba(45,212,167,0.15)",
               marginBottom: 24,
             }}
           >
@@ -221,9 +219,9 @@ export function PwaInstallModal({
                 borderRadius: 12,
                 border: "none",
                 background: isInstalling
-                  ? "rgba(0,255,136,0.5)"
-                  : "linear-gradient(135deg, #00ff88, #00cc6a)",
-                color: "#050505",
+                  ? "rgba(45,212,167,0.5)"
+                  : "linear-gradient(135deg, #2dd4a7, #22b48d)",
+                color: "var(--on-green)",
                 fontSize: 16,
                 fontWeight: 700,
                 cursor: isInstalling ? "not-allowed" : "pointer",
@@ -234,7 +232,7 @@ export function PwaInstallModal({
                 transition: "all 0.2s",
                 boxShadow: isInstalling
                   ? "none"
-                  : "0 4px 16px rgba(0,255,136,0.35)",
+                  : "0 4px 16px rgba(45,212,167,0.35)",
                 fontFamily: "var(--font)",
               }}
             >
@@ -245,7 +243,7 @@ export function PwaInstallModal({
                       width: 16,
                       height: 16,
                       borderRadius: "50%",
-                      border: "2px solid #050505",
+                      border: "2px solid var(--on-green)",
                       borderTopColor: "transparent",
                       animation: "spin 0.8s linear infinite",
                     }}

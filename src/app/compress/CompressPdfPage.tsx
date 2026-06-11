@@ -220,7 +220,7 @@ export default function CompressPdfPage() {
         }
         .algo-tab.active {
           border-color: var(--green);
-          background: rgba(0,255,136,0.08);
+          background: rgba(45,212,167,0.08);
           color: var(--green);
         }
         .algo-tab:hover:not(.active) {
@@ -249,7 +249,7 @@ export default function CompressPdfPage() {
         }
         .preset-chip.active {
           border-color: var(--green);
-          background: rgba(0,255,136,0.1);
+          background: rgba(45,212,167,0.1);
           color: var(--green);
         }
         .preset-chip:hover:not(.active) {
@@ -331,7 +331,7 @@ export default function CompressPdfPage() {
         }
         .dpi-chip.active {
           border-color: var(--green);
-          background: rgba(0,255,136,0.08);
+          background: rgba(45,212,167,0.08);
           color: var(--green);
         }
       `}</style>

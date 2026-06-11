@@ -236,9 +236,9 @@ export default function OrganizePdfPage() {
                           ? "2px solid var(--green)"
                           : "1px solid var(--border)",
                       background: vm.selectedIds.has(idx)
-                        ? "rgba(0,255,136,0.08)"
+                        ? "rgba(45,212,167,0.08)"
                         : vm.dragSrc === idx
-                          ? "rgba(0,255,136,0.06)"
+                          ? "rgba(45,212,167,0.06)"
                           : "var(--surface-2)",
                       cursor: "grab",
                       transition: "border-color 0.15s, background 0.15s",

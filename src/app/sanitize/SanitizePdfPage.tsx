@@ -131,11 +131,11 @@ export default function SanitizePdfPage() {
                 style={{
                   padding: "10px 14px",
                   background: vm.sanitizeStats.removedMetadata
-                    ? "rgba(0,255,136,0.08)"
+                    ? "rgba(45,212,167,0.08)"
                     : "var(--surface-2)",
                   border: `1px solid ${
                     vm.sanitizeStats.removedMetadata
-                      ? "rgba(0,255,136,0.3)"
+                      ? "rgba(45,212,167,0.3)"
                       : "var(--border)"
                   }`,
                   borderRadius: "var(--radius-md)",
@@ -152,11 +152,11 @@ export default function SanitizePdfPage() {
                   padding: "10px 14px",
                   background:
                     vm.sanitizeStats.removedAnnotations > 0
-                      ? "rgba(0,255,136,0.08)"
+                      ? "rgba(45,212,167,0.08)"
                       : "var(--surface-2)",
                   border: `1px solid ${
                     vm.sanitizeStats.removedAnnotations > 0
-                      ? "rgba(0,255,136,0.3)"
+                      ? "rgba(45,212,167,0.3)"
                       : "var(--border)"
                   }`,
                   borderRadius: "var(--radius-md)",
@@ -170,11 +170,11 @@ export default function SanitizePdfPage() {
                 style={{
                   padding: "10px 14px",
                   background: vm.sanitizeStats.removedJavaScript
-                    ? "rgba(0,255,136,0.08)"
+                    ? "rgba(45,212,167,0.08)"
                     : "var(--surface-2)",
                   border: `1px solid ${
                     vm.sanitizeStats.removedJavaScript
-                      ? "rgba(0,255,136,0.3)"
+                      ? "rgba(45,212,167,0.3)"
                       : "var(--border)"
                   }`,
                   borderRadius: "var(--radius-md)",
@@ -193,11 +193,11 @@ export default function SanitizePdfPage() {
                   padding: "10px 14px",
                   background:
                     vm.sanitizeStats.removedAttachments > 0
-                      ? "rgba(0,255,136,0.08)"
+                      ? "rgba(45,212,167,0.08)"
                       : "var(--surface-2)",
                   border: `1px solid ${
                     vm.sanitizeStats.removedAttachments > 0
-                      ? "rgba(0,255,136,0.3)"
+                      ? "rgba(45,212,167,0.3)"
                       : "var(--border)"
                   }`,
                   borderRadius: "var(--radius-md)",

@@ -72,7 +72,7 @@ export function BeforeAfterBar({
         <div
           style={{
             width: `${ratio}%`,
-            background: "rgba(0,255,136,0.3)",
+            background: "rgba(45,212,167,0.3)",
             transition: "width 400ms var(--ease-inout)",
             flexShrink: 0,
           }}

@@ -26,12 +26,12 @@ const CATEGORY_LABELS: Record<string, string> = {
 };
 
 const CATEGORY_COLORS: Record<string, string> = {
-  "convert-to": "#00ff88",
+  "convert-to": "#2dd4a7",
   "convert-from": "#f59e0b",
   edit: "#00ccff",
   organize: "#f59e0b",
   optimize: "#4ade80",
-  secure: "#7c3aed",
+  secure: "#a78bfa",
 };
 
 /**
