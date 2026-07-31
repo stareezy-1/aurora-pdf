@@ -53,8 +53,7 @@ export function usePptxToPdf() {
     updateProgress(5, "Reading presentation…");
 
     try {
-      const bytes = new Uint8Array(await file.arrayBuffer());
-      const pdfBytes = await pptxToPdf(bytes, (pct, label) =>
+      const pdfBytes = await pptxToPdf(file, (pct, label) =>
         updateProgress(pct, label),
       );
 

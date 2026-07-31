@@ -73,12 +73,6 @@ function nextId(): string {
   return `stamp-${Date.now()}-${++_counter}`;
 }
 
-function copyBytes(bytes: Uint8Array): Uint8Array {
-  return new Uint8Array(
-    bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
-  );
-}
-
 /** Render a built-in stamp as a PNG data URL using canvas */
 function renderBuiltInStamp(
   label: string,
@@ -216,8 +210,8 @@ export function useStamps() {
       const imgH = imgEl?.clientHeight ?? 800;
 
       // Get page dimensions for coordinate mapping
-      const { PDFDocument } = await import("pdf-lib");
-      const pdfDoc = await PDFDocument.load(copyBytes(session.bytes));
+      const { loadPdfDocument } = await import("@/engines/pdf-loader");
+      const pdfDoc = await loadPdfDocument(session.bytes);
       const pages = pdfDoc.getPages();
       const pageDims = pages.map((p) => p.getSize());
 

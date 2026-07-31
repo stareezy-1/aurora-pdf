@@ -9,7 +9,8 @@ import { useState, useCallback } from "react";
 import { useFileSession } from "@/hooks/useFileSession";
 import { usePdfProcessor } from "@/hooks/usePdfProcessor";
 import { useAuroraStore } from "@/stores/aurora.store";
-import { PDFDocument, PDFName, PDFArray, PDFDict } from "pdf-lib";
+import { loadPdfDocument } from "@/engines/pdf-loader";
+import { flattenAnnotations } from "@/lib/flatten-annotations";
 
 const PDF_ACCEPT = [{ mime: "application/pdf", extension: ".pdf" }];
 
@@ -25,53 +26,31 @@ async function flattenPdf(
 ): Promise<FlattenResult> {
   onProgress(10, "Loading PDF…");
 
-  const pdfDoc = await PDFDocument.load(bytes, { ignoreEncryption: true });
+  const pdfDoc = await loadPdfDocument(bytes);
 
-  onProgress(30, "Counting form fields and annotations…");
+  onProgress(35, "Flattening form fields…");
 
+  // ── 1. Flatten interactive form fields — bakes filled values into the page
+  //       content (same as BentoPDF's getForm().flatten()). ──────────────────
   let fieldsFlattened = 0;
-  let annotationsFlattened = 0;
-
-  // ── 1. Remove AcroForm (flattens all interactive form fields) ─────────────
-  const catalog = pdfDoc.catalog;
-  const acroFormRef = catalog.get(PDFName.of("AcroForm"));
-  if (acroFormRef) {
-    try {
-      const acroForm = pdfDoc.context.lookup(acroFormRef);
-      if (acroForm instanceof PDFDict) {
-        const fieldsRef = acroForm.get(PDFName.of("Fields"));
-        if (fieldsRef) {
-          const fields = pdfDoc.context.lookup(fieldsRef);
-          if (fields instanceof PDFArray) {
-            fieldsFlattened = fields.size();
-          }
-        }
-      }
-    } catch {
-      fieldsFlattened = 1; // at least one existed
-    }
-    catalog.delete(PDFName.of("AcroForm"));
+  try {
+    const form = pdfDoc.getForm();
+    fieldsFlattened = form.getFields().length;
+    form.flatten();
+  } catch {
+    // No AcroForm present, or fields could not be flattened — leave as-is.
+    fieldsFlattened = 0;
   }
 
-  onProgress(55, "Removing annotations…");
+  onProgress(60, "Flattening annotations…");
 
-  // ── 2. Remove /Annots from all pages (flattens annotations) ──────────────
-  const pageCount = pdfDoc.getPageCount();
-  for (let i = 0; i < pageCount; i++) {
-    const page = pdfDoc.getPage(i);
-    const pageDict = page.node;
-    const annotsRef = pageDict.get(PDFName.of("Annots"));
-    if (annotsRef) {
-      try {
-        const annots = pdfDoc.context.lookup(annotsRef);
-        if (annots instanceof PDFArray) {
-          annotationsFlattened += annots.size();
-        }
-      } catch {
-        annotationsFlattened += 1;
-      }
-      pageDict.delete(PDFName.of("Annots"));
-    }
+  // ── 2. Bake non-widget annotation appearances into the page content before
+  //       removing them, instead of erasing them outright. ───────────────────
+  let annotationsFlattened = 0;
+  try {
+    annotationsFlattened = flattenAnnotations(pdfDoc);
+  } catch {
+    annotationsFlattened = 0;
   }
 
   onProgress(80, "Saving flattened PDF…");

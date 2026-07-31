@@ -10,7 +10,8 @@ import { useState, useCallback, useEffect } from "react";
 import { useFileSession } from "@/hooks/useFileSession";
 import { usePdfProcessor } from "@/hooks/usePdfProcessor";
 import { useAuroraStore } from "@/stores/aurora.store";
-import { PDFDocument, PDFName, PDFString } from "pdf-lib";
+import { PDFName, PDFString } from "pdf-lib";
+import { loadPdfDocument } from "@/engines/pdf-loader";
 
 const PDF_ACCEPT = [{ mime: "application/pdf", extension: ".pdf" }];
 
@@ -37,7 +38,7 @@ const EMPTY_METADATA: PdfMetadata = {
 };
 
 async function readMetadata(bytes: Uint8Array): Promise<PdfMetadata> {
-  const pdfDoc = await PDFDocument.load(bytes, { ignoreEncryption: true });
+  const pdfDoc = await loadPdfDocument(bytes);
 
   function getInfoField(key: string): string {
     try {
@@ -79,7 +80,7 @@ async function writeMetadata(
   onProgress: (pct: number, label?: string) => void,
 ): Promise<Uint8Array> {
   onProgress(10, "Loading PDF…");
-  const pdfDoc = await PDFDocument.load(bytes, { ignoreEncryption: true });
+  const pdfDoc = await loadPdfDocument(bytes);
 
   onProgress(40, "Writing metadata…");
 

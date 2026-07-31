@@ -10,6 +10,7 @@ import { useFileSession } from "@/hooks/useFileSession";
 import { usePdfProcessor } from "@/hooks/usePdfProcessor";
 import { useAuroraStore } from "@/stores/aurora.store";
 import { PDFDocument } from "pdf-lib";
+import { loadPdfDocument } from "@/engines/pdf-loader";
 
 const PDF_ACCEPT = [{ mime: "application/pdf", extension: ".pdf" }];
 
@@ -21,12 +22,11 @@ async function repairPdf(
   onProgress(10, "Loading PDF…");
 
   // Load with ignoreEncryption to handle encrypted/corrupted files
+  // qpdf repair-first (BentoPDF logic): normalizes the xref/object structure
+  // and transparently decrypts before pdf-lib re-serializes.
   let pdfDoc: PDFDocument;
   try {
-    pdfDoc = await PDFDocument.load(bytes, {
-      ignoreEncryption: true,
-      // Attempt to recover as much as possible
-    });
+    pdfDoc = await loadPdfDocument(bytes);
   } catch (err) {
     throw new Error(
       `Could not parse the PDF. The file may be too corrupted to repair. (${

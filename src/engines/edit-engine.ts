@@ -19,6 +19,7 @@ import {
   degrees,
   LineCapStyle,
 } from "pdf-lib";
+import { loadPdfDocument } from "@/engines/pdf-loader";
 import type { ProgressCallback } from "@/types/engine.types";
 
 // ---------------------------------------------------------------------------
@@ -39,12 +40,6 @@ function hexToRgb(hex: string): { r: number; g: number; b: number } {
     g: parseInt(full.slice(2, 4), 16) / 255,
     b: parseInt(full.slice(4, 6), 16) / 255,
   };
-}
-
-function copyBytes(bytes: Uint8Array): Uint8Array {
-  return new Uint8Array(
-    bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
-  );
 }
 
 function resolveStandardFont(
@@ -610,7 +605,7 @@ export async function applyEdits(
   // Load a fresh copy so the original bytes are never mutated
   let pdfDoc: PDFDocument;
   try {
-    pdfDoc = await PDFDocument.load(copyBytes(bytes));
+    pdfDoc = await loadPdfDocument(bytes);
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     throw new Error(`Edit Engine: failed to load PDF — ${msg}`);

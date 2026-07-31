@@ -12,6 +12,11 @@ const XLSX_ACCEPT = [
     extension: ".xlsx",
   },
   { mime: "application/vnd.ms-excel", extension: ".xls" },
+  {
+    mime: "application/vnd.oasis.opendocument.spreadsheet",
+    extension: ".ods",
+  },
+  { mime: "text/csv", extension: ".csv" },
 ];
 
 export default function ExcelToPdfPage() {

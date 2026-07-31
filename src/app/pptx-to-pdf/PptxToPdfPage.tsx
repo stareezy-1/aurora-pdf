@@ -14,7 +14,10 @@ export default function PptxToPdfPage() {
     <ToolLayout toolName="PowerPoint to PDF">
       <div className="tool-header">
         <h1>📊 PowerPoint to PDF</h1>
-        <p>Convert a PowerPoint presentation (.pptx) to a PDF document.</p>
+        <p>
+          Convert PowerPoint presentations to PDF while preserving slide
+          layouts, fonts, images, and charts.
+        </p>
       </div>
 
       {!vm.file && vm.status === "idle" && (
@@ -57,8 +60,8 @@ export default function PptxToPdfPage() {
               maxWidth: 480,
             }}
           >
-            ℹ️ Slide text content will be extracted and rendered as PDF pages.
-            Complex layouts, animations, and embedded media are not preserved.
+            ℹ️ Conversion runs locally through LibreOffice WebAssembly. The
+            first run downloads and caches the conversion engine.
           </div>
 
           <div style={{ display: "flex", gap: 10 }}>

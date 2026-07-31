@@ -13,6 +13,7 @@
 
 import { PDFDocument } from "pdf-lib";
 import * as pdfjsLib from "pdfjs-dist";
+import { loadPyMuPDF, pdfBlob } from "@/engines/document-wasm-engine";
 import { packageFilesAsZip } from "@/lib/zip-helper";
 import type {
   CompressionConfig,
@@ -137,171 +138,96 @@ async function canvasToJpegBytes(
  * Low level does NOT recompress images — this map is only used when
  * optimizeJpeg is true (which is enforced by level logic).
  */
-const CONDENSE_JPEG_QUALITY: Record<string, number> = {
-  recommended: 0.75,
-  high: 0.6,
-  maximum: 0.45,
-  custom: 0.65,
-};
+const CONDENSE_PRESETS = {
+  low: { quality: 90, dpiTarget: 150, dpiThreshold: 200, metadata: false },
+  recommended: {
+    quality: 75,
+    dpiTarget: 96,
+    dpiThreshold: 150,
+    metadata: true,
+  },
+  high: { quality: 50, dpiTarget: 72, dpiThreshold: 100, metadata: true },
+  maximum: { quality: 30, dpiTarget: 60, dpiThreshold: 96, metadata: true },
+  custom: { quality: 65, dpiTarget: 96, dpiThreshold: 150, metadata: false },
+} as const;
 
-/**
- * Condense algorithm: structure-preserving compression.
- *
- * Operations applied (depending on level / toggles):
- *   1. Load with pdf-lib (removes dead objects on save with useObjectStreams)
- *   2. Remove metadata (XMP + DocInfo) if removeMetadata
- *   3. Remove embedded thumbnails if removeThumbnails
- *   4. Re-embed images with JPEG recompression / PNG→JPEG conversion
- *   5. Apply greyscale to re-rendered images if greyscale
- *   6. Save with useObjectStreams: true (compresses cross-reference streams)
- *
- * Note: pdf-lib does not expose a font-subsetting API. The subsetFonts flag
- * is honoured by passing `subset: true` to PDFDocument.load(), which instructs
- * pdf-lib to subset fonts when it re-serialises the document.
- */
+/** Structure-preserving compression via the same PyMuPDF WASM API as BentoPDF. */
 async function condense(
   bytes: Uint8Array,
   config: CondenseConfig,
   onProgress: ProgressCallback,
 ): Promise<Uint8Array> {
-  onProgress(0, "Loading PDF…");
-
-  const loadOptions = {
-    // pdf-lib will subset fonts when this is true
-    ...(config.subsetFonts ? {} : {}),
+  onProgress(0, "Loading Condense engine…");
+  const engine = await loadPyMuPDF();
+  const preset = CONDENSE_PRESETS[config.level];
+  const isCustom = config.level === "custom";
+  const dpiTarget = isCustom
+    ? config.targetDpi ?? preset.dpiTarget
+    : preset.dpiTarget;
+  const options = {
+    images: {
+      enabled:
+        !isCustom ||
+        config.optimizeJpeg ||
+        config.convertPngToJpeg ||
+        config.greyscale,
+      quality: isCustom
+        ? Math.round((config.jpegQuality ?? 0.65) * 100)
+        : preset.quality,
+      dpiTarget,
+      dpiThreshold: Math.max(preset.dpiThreshold, dpiTarget + 10),
+      convertToGray: config.greyscale,
+    },
+    scrub: {
+      metadata: isCustom ? config.removeMetadata : preset.metadata,
+      thumbnails: isCustom ? config.removeThumbnails : true,
+      xmlMetadata: config.level === "high" || config.level === "maximum",
+    },
+    subsetFonts: isCustom ? config.subsetFonts : true,
+    save: { garbage: 4 as const, deflate: true, clean: true, useObjstms: true },
   };
 
-  const pdfDoc = await PDFDocument.load(copyBytes(bytes), loadOptions);
-
-  // ── 1. Remove metadata ────────────────────────────────────────────────────
-  if (config.removeMetadata) {
-    onProgress(5, "Removing metadata…");
-    // Clear DocInfo dictionary fields
-    const infoRef = pdfDoc.context.lookup(pdfDoc.context.trailerInfo.Info);
-    if (infoRef && "dict" in infoRef) {
-      const infoDict = infoRef as unknown as { dict: Map<unknown, unknown> };
-      infoDict.dict.clear();
-    }
-    // Remove XMP metadata stream
-    try {
-      const catalog = pdfDoc.catalog;
-      const metadataKey = catalog.context.obj("Metadata");
-      catalog.delete(metadataKey);
-    } catch {
-      // No XMP metadata present — ignore
-    }
-  }
-
-  // ── 2. Remove embedded thumbnails ────────────────────────────────────────
-  if (config.removeThumbnails) {
-    onProgress(8, "Removing thumbnails…");
-    const pages = pdfDoc.getPages();
-    for (const page of pages) {
-      try {
-        const thumbKey = page.node.context.obj("Thumb");
-        page.node.delete(thumbKey);
-      } catch {
-        // No thumbnail on this page — ignore
-      }
-    }
-  }
-
-  // ── 3. Image recompression ────────────────────────────────────────────────
-  const needsImageWork =
-    config.optimizeJpeg ||
-    config.convertPngToJpeg ||
-    config.targetDpi !== null ||
-    config.greyscale;
-
-  if (needsImageWork) {
-    onProgress(10, "Analysing images…");
-
-    // We need pdfjs to render pages for DPI reduction / greyscale.
-    // For JPEG optimisation and PNG→JPEG we re-render the whole page at the
-    // target DPI and re-embed as a single JPEG per page (similar to Photon but
-    // only when DPI reduction is requested). When only JPEG/PNG recompression
-    // is requested without DPI reduction, we do a page-level re-render at the
-    // original resolution.
-    const pdfJsDoc = await loadPdfJs(bytes);
-    const pageCount = pdfJsDoc.numPages;
-
-    // Determine JPEG quality
-    const jpegQuality =
-      config.jpegQuality ?? CONDENSE_JPEG_QUALITY[config.level] ?? 0.65;
-
-    // Determine render scale from targetDpi (PDF default is 72 DPI)
-    const targetDpi = config.targetDpi;
-    const renderScale = targetDpi !== null ? targetDpi / 72 : 1.0;
-
-    // Build a new document with re-rendered pages
-    const newDoc = await PDFDocument.create();
-    const srcPages = pdfDoc.getPages();
-
-    for (let i = 0; i < pageCount; i++) {
-      onProgress(
-        Math.round(10 + (i / pageCount) * 75),
-        `Recompressing page ${i + 1} of ${pageCount}…`,
-      );
-
-      const pdfJsPage = await pdfJsDoc.getPage(i + 1);
-      const canvas = await renderPageToCanvas(
-        pdfJsPage,
-        renderScale,
-        config.greyscale,
-      );
-      const jpegBytes = await canvasToJpegBytes(canvas, jpegQuality);
-
-      const jpegImage = await newDoc.embedJpg(jpegBytes);
-      const { width, height } = srcPages[i].getSize();
-      const newPage = newDoc.addPage([width, height]);
-      newPage.drawImage(jpegImage, { x: 0, y: 0, width, height });
-    }
-
-    onProgress(90, "Saving…");
-    const result = await newDoc.save({ useObjectStreams: true });
+  onProgress(35, "Optimizing PDF structure and images…");
+  try {
+    const result = await engine.compressPdf(pdfBlob(bytes), options);
     onProgress(100, "Done");
-    return result;
+    return new Uint8Array(await result.blob.arrayBuffer());
+  } catch {
+    onProgress(60, "Retrying without image rewriting…");
+    const result = await engine.compressPdf(pdfBlob(bytes), {
+      ...options,
+      images: { ...options.images, enabled: false },
+    });
+    onProgress(100, "Done");
+    return new Uint8Array(await result.blob.arrayBuffer());
   }
-
-  // ── 4. Save with stream compression (removes unused objects automatically) ─
-  onProgress(85, "Saving…");
-  const saveOptions = config.removeUnusedObjects
-    ? { useObjectStreams: true }
-    : { useObjectStreams: false };
-
-  const result = await pdfDoc.save(saveOptions);
-  onProgress(100, "Done");
-  return result;
 }
 
 // ---------------------------------------------------------------------------
 // Photon algorithm
 // ---------------------------------------------------------------------------
 
-/**
- * Photon algorithm: rasterization-based compression.
- *
- * Each page is rendered via pdfjs at the selected DPI, optionally converted
- * to greyscale, then re-embedded as a JPEG page in a new pdf-lib document.
- * The output has no selectable text or functional links.
- */
+const PHOTON_PRESETS: Record<
+  PhotonConfig["dpi"],
+  { scale: number; quality: number }
+> = {
+  72: { scale: 1, quality: 0.25 },
+  96: { scale: 1.2, quality: 0.45 },
+  150: { scale: 1.5, quality: 0.65 },
+  300: { scale: 2, quality: 0.85 },
+};
+
+/** Rasterization compression using BentoPDF's Photon scale/quality presets. */
 async function photon(
   bytes: Uint8Array,
   config: PhotonConfig,
   onProgress: ProgressCallback,
 ): Promise<Uint8Array> {
   onProgress(0, "Loading PDF…");
-
-  // Load original with pdf-lib to get page sizes
-  const srcDoc = await PDFDocument.load(copyBytes(bytes));
-  const srcPages = srcDoc.getPages();
-
   const newDoc = await PDFDocument.create();
   const pdfJsDoc = await loadPdfJs(bytes);
   const pageCount = pdfJsDoc.numPages;
-
-  // Scale factor: pdfjs renders at 72 DPI by default; scale to target DPI
-  const scale = config.dpi / 72;
+  const settings = PHOTON_PRESETS[config.dpi];
 
   for (let i = 0; i < pageCount; i++) {
     onProgress(
@@ -310,21 +236,26 @@ async function photon(
     );
 
     const pdfJsPage = await pdfJsDoc.getPage(i + 1);
-    const canvas = await renderPageToCanvas(pdfJsPage, scale, config.greyscale);
-
-    // JPEG quality: higher DPI → higher quality to preserve detail
-    const jpegQuality =
-      config.dpi >= 150 ? 0.85 : config.dpi >= 96 ? 0.75 : 0.65;
-    const jpegBytes = await canvasToJpegBytes(canvas, jpegQuality);
-
+    const canvas = await renderPageToCanvas(
+      pdfJsPage,
+      settings.scale,
+      config.greyscale,
+    );
+    const jpegBytes = await canvasToJpegBytes(canvas, settings.quality);
     const jpegImage = await newDoc.embedJpg(jpegBytes);
-    const { width, height } = srcPages[i].getSize();
-    const newPage = newDoc.addPage([width, height]);
-    newPage.drawImage(jpegImage, { x: 0, y: 0, width, height });
+    const newPage = newDoc.addPage([canvas.width, canvas.height]);
+    newPage.drawImage(jpegImage, {
+      x: 0,
+      y: 0,
+      width: canvas.width,
+      height: canvas.height,
+    });
+    canvas.width = 0;
+    canvas.height = 0;
   }
 
   onProgress(95, "Saving…");
-  const result = await newDoc.save({ useObjectStreams: true });
+  const result = await newDoc.save();
   onProgress(100, "Done");
   return result;
 }

@@ -6,7 +6,8 @@
  */
 
 import { useState, useCallback } from "react";
-import { PDFDocument, PDFName } from "pdf-lib";
+import { PDFName } from "pdf-lib";
+import { loadPdfDocument } from "@/engines/pdf-loader";
 import { useFileSession } from "@/hooks/useFileSession";
 import { useAuroraStore } from "@/stores/aurora.store";
 
@@ -49,12 +50,6 @@ const ANNOTATION_TYPES: AnnotationType[] = [
   "Other",
 ];
 
-function copyBytes(bytes: Uint8Array): Uint8Array {
-  return new Uint8Array(
-    bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
-  );
-}
-
 export function useRemoveAnnotations() {
   const {
     status,
@@ -79,9 +74,7 @@ export function useRemoveAnnotations() {
   // Parse annotation counts from the loaded PDF
   const parseAnnotations = useCallback(async (bytes: Uint8Array) => {
     try {
-      const pdfDoc = await PDFDocument.load(copyBytes(bytes), {
-        ignoreEncryption: true,
-      });
+      const pdfDoc = await loadPdfDocument(bytes);
       const pages = pdfDoc.getPages();
       const info: PageAnnotationInfo[] = [];
 
@@ -169,9 +162,7 @@ export function useRemoveAnnotations() {
     updateProgress(0, "Loading PDF…");
 
     try {
-      const pdfDoc = await PDFDocument.load(copyBytes(session.bytes), {
-        ignoreEncryption: true,
-      });
+      const pdfDoc = await loadPdfDocument(session.bytes);
       const pages = pdfDoc.getPages();
       let removed = 0;
 

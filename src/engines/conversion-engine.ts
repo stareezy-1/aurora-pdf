@@ -1,14 +1,13 @@
 import * as pdfjsLib from "pdfjs-dist";
-import { Document, Paragraph, HeadingLevel, TextRun, Packer } from "docx";
-import * as mammoth from "mammoth";
-import {
-  PDFDocument,
-  StandardFonts,
-  rgb,
-  PDFName,
-  PDFRawStream,
-} from "pdf-lib";
+import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
+import { loadPdfDocument } from "@/engines/pdf-loader";
 import * as XLSX from "xlsx";
+import {
+  convertOfficeToPdf,
+  loadGhostscript,
+  loadPyMuPDF,
+  pdfBlob,
+} from "@/engines/document-wasm-engine";
 import { parseRange } from "@/lib/range-parser";
 import type { ProgressCallback, TableSheet } from "@/types/engine.types";
 
@@ -24,23 +23,6 @@ async function loadPdfJs(bytes: Uint8Array) {
   return pdfjsLib.getDocument({ data: copy }).promise;
 }
 
-async function fileToArrayBuffer(file: File): Promise<ArrayBuffer> {
-  return file.arrayBuffer();
-}
-
-// Font-size heuristic: map average font size to heading level
-function fontSizeToHeadingLevel(
-  fontSize: number,
-): (typeof HeadingLevel)[keyof typeof HeadingLevel] | null {
-  if (fontSize >= 24) return HeadingLevel.HEADING_1;
-  if (fontSize >= 20) return HeadingLevel.HEADING_2;
-  if (fontSize >= 17) return HeadingLevel.HEADING_3;
-  if (fontSize >= 15) return HeadingLevel.HEADING_4;
-  if (fontSize >= 13) return HeadingLevel.HEADING_5;
-  if (fontSize >= 12) return HeadingLevel.HEADING_6;
-  return null;
-}
-
 // ---------------------------------------------------------------------------
 // pdfToDocx
 // ---------------------------------------------------------------------------
@@ -49,68 +31,16 @@ export async function pdfToDocx(
   pdfBytes: Uint8Array,
   onProgress: ProgressCallback,
 ): Promise<Uint8Array> {
-  onProgress(0, "Loading PDF…");
-  const doc = await loadPdfJs(pdfBytes);
-  const pageCount = doc.numPages;
-  const paragraphs: Paragraph[] = [];
-
-  for (let i = 1; i <= pageCount; i++) {
-    onProgress(
-      Math.round((i / pageCount) * 80),
-      `Extracting page ${i} of ${pageCount}…`,
-    );
-    const page = await doc.getPage(i);
-    const content = await page.getTextContent();
-
-    // Group items into lines by approximate Y position
-    const lineMap = new Map<number, Array<{ str: string; fontSize: number }>>();
-    for (const item of content.items) {
-      if (!("str" in item)) continue;
-      const textItem = item as { str: string; transform: number[] };
-      const y = Math.round(textItem.transform[5]);
-      const fontSize = Math.abs(textItem.transform[3]);
-      if (!lineMap.has(y)) lineMap.set(y, []);
-      lineMap.get(y)!.push({ str: textItem.str, fontSize });
-    }
-
-    // Sort lines top-to-bottom (descending Y in PDF coords)
-    const sortedYs = Array.from(lineMap.keys()).sort((a, b) => b - a);
-
-    for (const y of sortedYs) {
-      const items = lineMap.get(y)!;
-      const text = items
-        .map((it) => it.str)
-        .join(" ")
-        .trim();
-      if (!text) continue;
-      const avgFontSize =
-        items.reduce((s, it) => s + it.fontSize, 0) / items.length;
-      const headingLevel = fontSizeToHeadingLevel(avgFontSize);
-
-      if (headingLevel) {
-        paragraphs.push(new Paragraph({ text, heading: headingLevel }));
-      } else {
-        paragraphs.push(new Paragraph({ children: [new TextRun(text)] }));
-      }
-    }
-
-    // Page break between pages (except last)
-    if (i < pageCount) {
-      paragraphs.push(new Paragraph({ pageBreakBefore: true, children: [] }));
-    }
-  }
-
-  onProgress(90, "Building .docx…");
-  const wordDoc = new Document({ sections: [{ children: paragraphs }] });
-  // Use toBlob() — Packer.toBuffer() requires Node.js Buffer which isn't available in browsers
-  const blob = await Packer.toBlob(wordDoc);
-  const arrayBuffer = await blob.arrayBuffer();
+  onProgress(0, "Loading document engine…");
+  const engine = await loadPyMuPDF();
+  onProgress(40, "Reconstructing Word document…");
+  const result = await engine.pdfToDocx(pdfBlob(pdfBytes));
   onProgress(100, "Done");
-  return new Uint8Array(arrayBuffer);
+  return new Uint8Array(await result.arrayBuffer());
 }
 
 // ---------------------------------------------------------------------------
-// docxToPdf
+// Shared HTML → PDF renderer (used by markdownToPdf)
 // ---------------------------------------------------------------------------
 
 // Simple HTML-to-pdf-lib renderer — maps common tags to pdf-lib drawing calls
@@ -235,104 +165,66 @@ async function renderHtmlToPdf(html: string): Promise<Uint8Array> {
   return pdfDoc.save();
 }
 
+// ---------------------------------------------------------------------------
+// docxToPdf — Word/ODT/RTF → PDF via LibreOffice WASM (same engine as BentoPDF)
+// ---------------------------------------------------------------------------
+
 export async function docxToPdf(
   file: File,
   onProgress: ProgressCallback,
 ): Promise<Uint8Array> {
-  onProgress(0, "Parsing .docx…");
-  // mammoth needs a plain ArrayBuffer — not a Node Buffer
-  const arrayBuffer = await file.arrayBuffer();
-  const result = await mammoth.convertToHtml({ arrayBuffer });
-  onProgress(50, "Rendering PDF…");
-  const pdfBytes = await renderHtmlToPdf(result.value);
-  onProgress(100, "Done");
-  return pdfBytes;
+  return convertOfficeToPdf(file, onProgress);
 }
 
 // ---------------------------------------------------------------------------
 // pdfToXlsx
 // ---------------------------------------------------------------------------
 
-// Heuristic: items within 5pt vertically are on the same row
-const ROW_TOLERANCE = 5;
-
-interface TextItem {
-  str: string;
-  x: number;
-  y: number;
-}
-
-function groupIntoRows(items: TextItem[]): TextItem[][] {
-  const sorted = [...items].sort((a, b) => b.y - a.y); // top to bottom
-  const rows: TextItem[][] = [];
-  let currentRow: TextItem[] = [];
-  let currentY = sorted[0]?.y ?? 0;
-
-  for (const item of sorted) {
-    if (Math.abs(item.y - currentY) <= ROW_TOLERANCE) {
-      currentRow.push(item);
-    } else {
-      if (currentRow.length) rows.push(currentRow.sort((a, b) => a.x - b.x));
-      currentRow = [item];
-      currentY = item.y;
-    }
-  }
-  if (currentRow.length) rows.push(currentRow.sort((a, b) => a.x - b.x));
-  return rows;
-}
-
 export async function pdfToXlsx(
   pdfBytes: Uint8Array,
   onProgress: ProgressCallback,
 ): Promise<{ sheets: TableSheet[]; bytes: Uint8Array }> {
-  onProgress(0, "Loading PDF…");
-  const doc = await loadPdfJs(pdfBytes);
-  const pageCount = doc.numPages;
-  const sheets: TableSheet[] = [];
-  const wb = XLSX.utils.book_new();
+  onProgress(0, "Loading table extraction engine…");
+  const engine = await loadPyMuPDF();
+  const document = await engine.open(pdfBlob(pdfBytes));
+  const tables: Array<{ page: number; rows: (string | null)[][] }> = [];
 
-  for (let i = 1; i <= pageCount; i++) {
-    onProgress(
-      Math.round((i / pageCount) * 90),
-      `Extracting page ${i} of ${pageCount}…`,
-    );
-    const page = await doc.getPage(i);
-    const content = await page.getTextContent();
-
-    const items: TextItem[] = content.items
-      .filter(
-        (it): it is typeof it & { str: string; transform: number[] } =>
-          "str" in it,
-      )
-      .map((it) => ({
-        str: (it as { str: string; transform: number[] }).str,
-        x: Math.round(
-          (it as { str: string; transform: number[] }).transform[4],
-        ),
-        y: Math.round(
-          (it as { str: string; transform: number[] }).transform[5],
-        ),
-      }))
-      .filter((it) => it.str.trim());
-
-    if (!items.length) continue;
-
-    const rows = groupIntoRows(items);
-    const data = rows.map((row) => row.map((cell) => cell.str));
-
-    const label = `Page ${i} Table 1`;
-    sheets.push({ label, data });
-    const ws = XLSX.utils.aoa_to_sheet(data);
-    XLSX.utils.book_append_sheet(wb, ws, label);
+  try {
+    for (let pageIndex = 0; pageIndex < document.pageCount; pageIndex++) {
+      onProgress(
+        Math.round(((pageIndex + 1) / document.pageCount) * 80),
+        `Scanning page ${pageIndex + 1} of ${document.pageCount}…`,
+      );
+      for (const table of document.getPage(pageIndex).findTables()) {
+        tables.push({ page: pageIndex + 1, rows: table.rows });
+      }
+    }
+  } finally {
+    document.close();
   }
 
-  onProgress(95, "Writing .xlsx…");
-  const xlsxBytes = XLSX.write(wb, {
+  const workbook = XLSX.utils.book_new();
+  const sheets: TableSheet[] = tables.map((table, index) => {
+    const label =
+      tables.length === 1
+        ? "Table"
+        : `Table ${index + 1} (Page ${table.page})`.slice(0, 31);
+    const data = table.rows.map((row) => row.map((cell) => cell ?? ""));
+    XLSX.utils.book_append_sheet(
+      workbook,
+      XLSX.utils.aoa_to_sheet(data),
+      label,
+    );
+    return { label, data };
+  });
+
+  onProgress(90, "Writing Excel workbook…");
+  const bytes = XLSX.write(workbook, {
     type: "array",
     bookType: "xlsx",
   }) as Uint8Array;
   onProgress(100, "Done");
-  return { sheets, bytes: xlsxBytes };
+  return { sheets, bytes };
 }
 
 // ---------------------------------------------------------------------------
@@ -343,80 +235,12 @@ export async function xlsxToPdf(
   file: File,
   onProgress: ProgressCallback,
 ): Promise<Uint8Array> {
-  onProgress(0, "Parsing spreadsheet…");
-  const arrayBuffer = await fileToArrayBuffer(file);
-  const wb = XLSX.read(arrayBuffer, { type: "array" });
-  const sheetNames = wb.SheetNames;
-
-  const pdfDoc = await PDFDocument.create();
-  const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
-  const boldFont = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
-
-  const PAGE_WIDTH = 842; // A4 landscape
-  const PAGE_HEIGHT = 595;
-  const MARGIN = 30;
-  const COL_WIDTH = 80;
-  const ROW_HEIGHT = 16;
-  const FONT_SIZE = 9;
-
-  for (let si = 0; si < sheetNames.length; si++) {
-    onProgress(
-      Math.round((si / sheetNames.length) * 90),
-      `Rendering sheet ${si + 1} of ${sheetNames.length}…`,
-    );
-    const ws = wb.Sheets[sheetNames[si]];
-    const data = XLSX.utils.sheet_to_json<string[]>(ws, {
-      header: 1,
-    }) as string[][];
-    if (!data.length) continue;
-
-    const page = pdfDoc.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
-    let y = PAGE_HEIGHT - MARGIN;
-
-    // Sheet title
-    page.drawText(sheetNames[si], {
-      x: MARGIN,
-      y,
-      size: 12,
-      font: boldFont,
-      color: rgb(0, 0, 0),
-    });
-    y -= ROW_HEIGHT + 4;
-
-    for (let ri = 0; ri < data.length; ri++) {
-      if (y < MARGIN) break;
-      const row = data[ri];
-      const isHeader = ri === 0;
-      for (let ci = 0; ci < row.length; ci++) {
-        const x = MARGIN + ci * COL_WIDTH;
-        if (x + COL_WIDTH > PAGE_WIDTH - MARGIN) break;
-        const cellText = String(row[ci] ?? "").slice(0, 12);
-        page.drawText(cellText, {
-          x,
-          y,
-          size: FONT_SIZE,
-          font: isHeader ? boldFont : font,
-          color: rgb(0, 0, 0),
-        });
-      }
-      y -= ROW_HEIGHT;
-    }
-  }
-
-  onProgress(100, "Done");
-  return pdfDoc.save();
+  return convertOfficeToPdf(file, onProgress);
 }
 
 // ---------------------------------------------------------------------------
 // Internal helpers (shared across new functions)
 // ---------------------------------------------------------------------------
-
-/** Copy bytes to avoid ArrayBuffer detach when passing to pdfjs */
-function copyBytes(bytes: Uint8Array): Uint8Array {
-  return new Uint8Array(
-    bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
-  );
-}
 
 /**
  * Render a pdfjs page to a canvas at the given scale.
@@ -579,46 +403,34 @@ export async function pdfToText(
   totalPages?: number,
   onProgress?: ProgressCallback,
 ): Promise<string> {
-  const pdfJsDoc = await loadPdfJs(bytes);
-  const numPages = totalPages ?? pdfJsDoc.numPages;
-  const indices = resolvePageIndices(pageRange, numPages);
-  const parts: string[] = [];
+  onProgress?.(0, "Loading text extraction engine…");
+  const engine = await loadPyMuPDF();
+  const input = pdfBlob(bytes);
 
-  for (let i = 0; i < indices.length; i++) {
-    const pageIdx = indices[i];
-    onProgress?.(
-      Math.round((i / indices.length) * 95),
-      `Extracting page ${pageIdx + 1}…`,
-    );
-    const page = await pdfJsDoc.getPage(pageIdx + 1);
-    const content = await page.getTextContent();
-
-    // Sort items by Y descending (top-to-bottom), then X ascending (left-to-right)
-    const items = content.items
-      .filter(
-        (it): it is typeof it & { str: string; transform: number[] } =>
-          "str" in it,
-      )
-      .sort((a, b) => {
-        const yDiff =
-          (b as { transform: number[] }).transform[5] -
-          (a as { transform: number[] }).transform[5];
-        if (Math.abs(yDiff) > 2) return yDiff;
-        return (
-          (a as { transform: number[] }).transform[4] -
-          (b as { transform: number[] }).transform[4]
-        );
-      });
-
-    const pageText = items
-      .map((it) => (it as { str: string }).str)
-      .join(" ")
-      .trim();
-    parts.push(`--- Page ${pageIdx + 1} ---\n\n${pageText}`);
+  if (!pageRange?.trim()) {
+    const text = await engine.pdfToText(input);
+    onProgress?.(100, "Done");
+    return text;
   }
 
-  onProgress?.(100, "Done");
-  return parts.join("\n\n");
+  const document = await engine.open(input);
+  const indices = resolvePageIndices(
+    pageRange,
+    totalPages ?? document.pageCount,
+  );
+  try {
+    const pages = indices.map((pageIndex, index) => {
+      onProgress?.(
+        Math.round(((index + 1) / indices.length) * 95),
+        `Extracting page ${pageIndex + 1}…`,
+      );
+      return document.getPage(pageIndex).getText();
+    });
+    onProgress?.(100, "Done");
+    return pages.join("\n\n");
+  } finally {
+    document.close();
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -638,7 +450,7 @@ export async function pdfToGreyscale(
   onProgress?: ProgressCallback,
 ): Promise<Uint8Array> {
   const pdfJsDoc = await loadPdfJs(bytes);
-  const srcDoc = await PDFDocument.load(copyBytes(bytes));
+  const srcDoc = await loadPdfDocument(bytes);
   const numPages = totalPages ?? pdfJsDoc.numPages;
   const indices = resolvePageIndices(pageRange, numPages);
 
@@ -657,11 +469,11 @@ export async function pdfToGreyscale(
       continue;
     }
 
-    // Rasterize at 150 DPI for quality/size balance
-    const scale = 150 / 72;
+    // Render at 2x (matches BentoPDF's greyscale scale) and re-embed as JPEG
+    const scale = 2;
     const pdfJsPage = await pdfJsDoc.getPage(i + 1);
     const canvas = await renderPageToCanvas(pdfJsPage, scale, true);
-    const jpegBytes = await canvasToJpegBytes(canvas, 0.92);
+    const jpegBytes = await canvasToJpegBytes(canvas, 0.9);
 
     const srcPage = srcDoc.getPage(i);
     const { width, height } = srcPage.getSize();
@@ -696,75 +508,13 @@ export async function extractImages(
   bytes: Uint8Array,
   onProgress?: ProgressCallback,
 ): Promise<ExtractedImage[]> {
-  const pdfDoc = await PDFDocument.load(copyBytes(bytes));
-  const pages = pdfDoc.getPages();
-  const results: ExtractedImage[] = [];
-  let imageCounter = 0;
-
-  for (let i = 0; i < pages.length; i++) {
-    onProgress?.(
-      Math.round((i / pages.length) * 90),
-      `Scanning page ${i + 1}…`,
-    );
-
-    const page = pages[i];
-    const resources = page.node.get(PDFName.of("Resources"));
-    if (!resources) continue;
-
-    // Access XObject dictionary
-    const xObjectDict = (
-      resources as { lookup?: (key: PDFName) => unknown }
-    ).lookup?.(PDFName.of("XObject"));
-    if (!xObjectDict) continue;
-
-    // Iterate over XObject entries
-    const xObjMap = xObjectDict as {
-      entries?: () => Array<[PDFName, unknown]>;
-    };
-    if (!xObjMap.entries) continue;
-
-    for (const [, xObj] of xObjMap.entries()) {
-      try {
-        const stream = xObj as PDFRawStream & {
-          dict?: {
-            lookup?: (key: PDFName) => { toString?: () => string } | undefined;
-          };
-        };
-        if (!stream?.dict) continue;
-
-        const subtypeObj = stream.dict.lookup?.(PDFName.of("Subtype"));
-        const subtype = subtypeObj?.toString?.() ?? "";
-        if (subtype !== "/Image") continue;
-
-        const filterObj = stream.dict.lookup?.(PDFName.of("Filter"));
-        const filter = filterObj?.toString?.() ?? "";
-
-        // Get raw stream bytes
-        const rawBytes = stream.contents ?? new Uint8Array(0);
-        if (!rawBytes.length) continue;
-
-        imageCounter++;
-        const isJpeg = filter.includes("DCTDecode");
-        const ext = isJpeg ? "jpg" : "png";
-        const filename = `image-${String(imageCounter).padStart(
-          4,
-          "0",
-        )}.${ext}`;
-
-        if (isJpeg) {
-          // JPEG stream can be used directly
-          results.push({ filename, data: new Uint8Array(rawBytes) });
-        } else {
-          // For non-JPEG, render the page and extract via canvas as fallback
-          // (raw PNG/JBIG2/CCITT streams require decoders not available in pdf-lib)
-          results.push({ filename, data: new Uint8Array(rawBytes) });
-        }
-      } catch {
-        // Skip unreadable XObjects
-      }
-    }
-  }
-
+  onProgress?.(0, "Loading image extraction engine…");
+  const engine = await loadPyMuPDF();
+  const images = await engine.extractImages(pdfBlob(bytes));
+  const results = images.map((image, index) => ({
+    filename: `image-${String(index + 1).padStart(4, "0")}.${image.ext}`,
+    data: new Uint8Array(image.data),
+  }));
   onProgress?.(100, "Done");
   return results;
 }
@@ -788,66 +538,16 @@ export async function pdfToPdfa(
   variant: "1b" | "2b",
   onProgress?: ProgressCallback,
 ): Promise<Uint8Array> {
-  onProgress?.(0, "Loading PDF…");
-  const pdfDoc = await PDFDocument.load(copyBytes(bytes), {
-    ignoreEncryption: true,
-  });
-
-  onProgress?.(20, "Removing JavaScript and external references…");
-
-  // Remove JavaScript from document catalog
-  const catalog = pdfDoc.catalog;
-  try {
-    catalog.delete(PDFName.of("JavaScript"));
-    catalog.delete(PDFName.of("JS"));
-    catalog.delete(PDFName.of("AA")); // Additional Actions
-    catalog.delete(PDFName.of("OpenAction"));
-    catalog.delete(PDFName.of("URI"));
-    catalog.delete(PDFName.of("Names"));
-  } catch {
-    // Ignore if keys don't exist
-  }
-
-  onProgress?.(40, "Removing encryption…");
-  // pdf-lib loaded with ignoreEncryption — save without encryption
-  // by not setting any encryption options
-
-  onProgress?.(60, "Adding PDF/A metadata…");
-  // Add XMP metadata marking this as PDF/A
-  const now = new Date().toISOString();
-  const conformance = variant === "1b" ? "B" : "B";
-  const part = variant === "1b" ? "1" : "2";
-
-  const xmpMetadata = `<?xpacket begin="\uFEFF" id="W5M0MpCehiHzreSzNTczkc9d"?>
-<x:xmpmeta xmlns:x="adobe:ns:meta/">
-  <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
-    <rdf:Description rdf:about=""
-        xmlns:pdfaid="http://www.aiim.org/pdfa/ns/id/">
-      <pdfaid:part>${part}</pdfaid:part>
-      <pdfaid:conformance>${conformance}</pdfaid:conformance>
-    </rdf:Description>
-    <rdf:Description rdf:about=""
-        xmlns:xmp="http://ns.adobe.com/xap/1.0/">
-      <xmp:ModifyDate>${now}</xmp:ModifyDate>
-      <xmp:MetadataDate>${now}</xmp:MetadataDate>
-    </rdf:Description>
-  </rdf:RDF>
-</x:xmpmeta>
-<?xpacket end="w"?>`;
-
-  const xmpBytes = new TextEncoder().encode(xmpMetadata);
-  const metadataStream = pdfDoc.context.stream(xmpBytes, {
-    Type: "Metadata",
-    Subtype: "XML",
-    Length: xmpBytes.length,
-  });
-  const metadataRef = pdfDoc.context.register(metadataStream);
-  catalog.set(PDFName.of("Metadata"), metadataRef);
-
-  onProgress?.(80, "Saving PDF/A…");
-  const result = await pdfDoc.save({ useObjectStreams: false });
+  onProgress?.(0, "Loading Ghostscript…");
+  const engine = await loadGhostscript();
+  const input = bytes.buffer.slice(
+    bytes.byteOffset,
+    bytes.byteOffset + bytes.byteLength,
+  ) as ArrayBuffer;
+  onProgress?.(35, `Converting to PDF/A-${variant}…`);
+  const result = await engine.convertToPDFA(input, `PDF/A-${variant}`);
   onProgress?.(100, "Done");
-  return result;
+  return new Uint8Array(result);
 }
 
 // ---------------------------------------------------------------------------
@@ -867,40 +567,29 @@ export async function rasterizePdf(
   totalPages?: number,
   onProgress?: ProgressCallback,
 ): Promise<Uint8Array> {
-  const pdfJsDoc = await loadPdfJs(bytes);
-  const srcDoc = await PDFDocument.load(copyBytes(bytes));
-  const numPages = totalPages ?? pdfJsDoc.numPages;
-  const indices = resolvePageIndices(pageRange, numPages);
-  const rasterSet = new Set(indices);
-  const scale = dpi / 72;
-
-  const newDoc = await PDFDocument.create();
-
-  for (let i = 0; i < numPages; i++) {
-    onProgress?.(Math.round((i / numPages) * 90), `Rasterizing page ${i + 1}…`);
-
-    if (!rasterSet.has(i)) {
-      const [copiedPage] = await newDoc.copyPages(srcDoc, [i]);
-      newDoc.addPage(copiedPage);
-      continue;
+  onProgress?.(0, "Loading rasterization engine…");
+  const engine = await loadPyMuPDF();
+  let pageCount = totalPages;
+  if (pageRange && pageCount === undefined) {
+    const document = await engine.open(pdfBlob(bytes));
+    try {
+      pageCount = document.pageCount;
+    } finally {
+      document.close();
     }
-
-    const pdfJsPage = await pdfJsDoc.getPage(i + 1);
-    const canvas = await renderPageToCanvas(pdfJsPage, scale);
-    const jpegBytes = await canvasToJpegBytes(canvas, 0.92);
-
-    const srcPage = srcDoc.getPage(i);
-    const { width, height } = srcPage.getSize();
-
-    const jpegImage = await newDoc.embedJpg(jpegBytes);
-    const newPage = newDoc.addPage([width, height]);
-    newPage.drawImage(jpegImage, { x: 0, y: 0, width, height });
   }
-
-  onProgress?.(95, "Saving…");
-  const result = await newDoc.save();
+  const pages = pageRange
+    ? resolvePageIndices(pageRange, pageCount ?? 0)
+    : undefined;
+  onProgress?.(40, "Rasterizing PDF…");
+  const result = await engine.rasterizePdf(pdfBlob(bytes), {
+    dpi,
+    format: "jpeg",
+    pages,
+    quality: 92,
+  });
   onProgress?.(100, "Done");
-  return result;
+  return new Uint8Array(await result.arrayBuffer());
 }
 
 // ---------------------------------------------------------------------------
@@ -1170,169 +859,16 @@ export async function markdownToPdf(
 // ---------------------------------------------------------------------------
 
 /**
- * Convert a PPTX file to PDF.
- *
- * pptxgenjs is not available as a direct dependency, so we implement a
- * practical fallback: parse the PPTX ZIP structure, extract slide text
- * content from the XML, and render each slide as a styled page in a PDF.
+ * Convert a PPT/PPTX/ODP file to PDF via LibreOffice WASM, preserving slide
+ * layout, images, fonts, and charts (same engine BentoPDF uses).
  *
  * Requirements: 42.1, 42.2
  */
 export async function pptxToPdf(
-  pptxBytes: Uint8Array,
+  file: File,
   onProgress?: ProgressCallback,
 ): Promise<Uint8Array> {
-  onProgress?.(0, "Parsing PPTX…");
-
-  // PPTX files are ZIP archives — use JSZip to read them
-  const JSZip = (await import("jszip")).default;
-  const zip = await JSZip.loadAsync(pptxBytes);
-
-  // Collect slide XML files in order (slide1.xml, slide2.xml, …)
-  const slideEntries = Object.keys(zip.files)
-    .filter((name) => /^ppt\/slides\/slide\d+\.xml$/.test(name))
-    .sort((a, b) => {
-      const numA = parseInt(a.match(/slide(\d+)\.xml$/)?.[1] ?? "0", 10);
-      const numB = parseInt(b.match(/slide(\d+)\.xml$/)?.[1] ?? "0", 10);
-      return numA - numB;
-    });
-
-  if (slideEntries.length === 0) {
-    // Not a valid PPTX or no slides found — return a placeholder PDF
-    const pdfDoc = await PDFDocument.create();
-    const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
-    const page = pdfDoc.addPage([720, 540]);
-    page.drawText("PowerPoint conversion: no slides found.", {
-      x: 50,
-      y: 270,
-      size: 14,
-      font,
-      color: rgb(0.3, 0.3, 0.3),
-    });
-    return pdfDoc.save();
-  }
-
-  const pdfDoc = await PDFDocument.create();
-  const titleFont = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
-  const bodyFont = await pdfDoc.embedFont(StandardFonts.Helvetica);
-
-  // Widescreen slide dimensions in points (10in × 7.5in at 72dpi)
-  const SLIDE_W = 720;
-  const SLIDE_H = 540;
-
-  for (let i = 0; i < slideEntries.length; i++) {
-    onProgress?.(
-      Math.round(((i + 1) / slideEntries.length) * 90),
-      `Converting slide ${i + 1} of ${slideEntries.length}…`,
-    );
-
-    const xmlText = await zip.files[slideEntries[i]].async("text");
-
-    // Extract all text runs from the slide XML
-    const textRuns: string[] = [];
-    const txBodyRegex = /<a:t[^>]*>([^<]*)<\/a:t>/g;
-    let match: RegExpExecArray | null;
-    while ((match = txBodyRegex.exec(xmlText)) !== null) {
-      const text = match[1].trim();
-      if (text) textRuns.push(text);
-    }
-
-    const page = pdfDoc.addPage([SLIDE_W, SLIDE_H]);
-
-    // Light grey background
-    page.drawRectangle({
-      x: 0,
-      y: 0,
-      width: SLIDE_W,
-      height: SLIDE_H,
-      color: rgb(0.97, 0.97, 0.97),
-    });
-
-    // Slide number badge
-    page.drawText(`${i + 1}`, {
-      x: SLIDE_W - 30,
-      y: 10,
-      size: 9,
-      font: bodyFont,
-      color: rgb(0.6, 0.6, 0.6),
-    });
-
-    if (textRuns.length === 0) {
-      page.drawText("(No text content)", {
-        x: 50,
-        y: SLIDE_H / 2,
-        size: 12,
-        font: bodyFont,
-        color: rgb(0.5, 0.5, 0.5),
-      });
-      continue;
-    }
-
-    // First text run → title
-    const title = textRuns[0];
-    const MARGIN = 50;
-    const MAX_W = SLIDE_W - MARGIN * 2;
-
-    // Word-wrap helper
-    function drawWrapped(
-      text: string,
-      startY: number,
-      fontSize: number,
-      font: typeof titleFont,
-      color = rgb(0, 0, 0),
-    ): number {
-      const words = text.split(" ");
-      let line = "";
-      let y = startY;
-      for (const word of words) {
-        const test = line ? `${line} ${word}` : word;
-        if (font.widthOfTextAtSize(test, fontSize) > MAX_W && line) {
-          if (y > MARGIN) {
-            page.drawText(line, { x: MARGIN, y, size: fontSize, font, color });
-          }
-          y -= fontSize * 1.4;
-          line = word;
-        } else {
-          line = test;
-        }
-      }
-      if (line && y > MARGIN) {
-        page.drawText(line, { x: MARGIN, y, size: fontSize, font, color });
-        y -= fontSize * 1.4;
-      }
-      return y;
-    }
-
-    let currentY = SLIDE_H - MARGIN;
-    currentY = drawWrapped(title, currentY, 22, titleFont, rgb(0.1, 0.1, 0.1));
-    currentY -= 10;
-
-    // Divider line
-    page.drawLine({
-      start: { x: MARGIN, y: currentY },
-      end: { x: SLIDE_W - MARGIN, y: currentY },
-      thickness: 1,
-      color: rgb(0.7, 0.7, 0.7),
-    });
-    currentY -= 20;
-
-    // Remaining text runs → body
-    for (let j = 1; j < textRuns.length && currentY > MARGIN; j++) {
-      currentY = drawWrapped(
-        textRuns[j],
-        currentY,
-        13,
-        bodyFont,
-        rgb(0.2, 0.2, 0.2),
-      );
-      currentY -= 4;
-    }
-  }
-
-  onProgress?.(95, "Saving…");
-  const result = await pdfDoc.save();
-  onProgress?.(100, "Done");
-  return result;
+  return convertOfficeToPdf(file, onProgress ?? (() => {}));
 }
 
 // ---------------------------------------------------------------------------
@@ -1364,6 +900,7 @@ export async function imagesToPdf(
   }
 
   const pdfDoc = await PDFDocument.create();
+  const failed: number[] = [];
 
   for (let i = 0; i < imageDataUrls.length; i++) {
     onProgress?.(
@@ -1373,7 +910,10 @@ export async function imagesToPdf(
 
     const dataUrl = imageDataUrls[i];
     const [header, base64Data] = dataUrl.split(",");
-    if (!base64Data) continue;
+    if (!base64Data) {
+      failed.push(i + 1);
+      continue;
+    }
 
     const imgBytes = Uint8Array.from(atob(base64Data), (c) => c.charCodeAt(0));
 
@@ -1399,7 +939,8 @@ export async function imagesToPdf(
         embeddedImage = await pdfDoc.embedJpg(jpegBytes);
       }
     } catch {
-      // Skip images that can't be embedded
+      // Formats the browser can't decode (e.g. JPEG 2000, HEIC) land here.
+      failed.push(i + 1);
       continue;
     }
 
@@ -1436,6 +977,21 @@ export async function imagesToPdf(
     });
   }
 
+  if (pdfDoc.getPageCount() === 0) {
+    throw new Error(
+      "None of the provided images could be embedded. They may be an unsupported format (e.g. JPEG 2000 or HEIC).",
+    );
+  }
+  if (failed.length > 0) {
+    throw new Error(
+      `${
+        failed.length
+      } image(s) could not be embedded (unsupported format such as JPEG 2000 or HEIC): #${failed.join(
+        ", #",
+      )}.`,
+    );
+  }
+
   onProgress?.(95, "Saving…");
   const result = await pdfDoc.save();
   onProgress?.(100, "Done");
@@ -1450,4 +1006,498 @@ function loadImageElement(dataUrl: string): Promise<HTMLImageElement> {
     img.onerror = () => reject(new Error("Failed to load image"));
     img.src = dataUrl;
   });
+}
+
+// ---------------------------------------------------------------------------
+// Invert Colors — rasterize each page and invert RGB (negative / dark mode).
+// Ported from BentoPDF's invert-colors tool (pdfjs render → invert → PNG).
+// ---------------------------------------------------------------------------
+
+export async function invertColors(
+  bytes: Uint8Array,
+  onProgress?: ProgressCallback,
+): Promise<Uint8Array> {
+  const pdfJsDoc = await loadPdfJs(bytes);
+  const newDoc = await PDFDocument.create();
+  const numPages = pdfJsDoc.numPages;
+  const scale = 1.5;
+
+  for (let i = 0; i < numPages; i++) {
+    onProgress?.(
+      Math.round((i / numPages) * 90),
+      `Inverting page ${i + 1} of ${numPages}…`,
+    );
+    const page = await pdfJsDoc.getPage(i + 1);
+    const viewport = page.getViewport({ scale });
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(viewport.width);
+    canvas.height = Math.round(viewport.height);
+    const ctx = canvas.getContext("2d")!;
+
+    await page.render({
+      canvasContext: ctx as unknown as CanvasRenderingContext2D,
+      viewport,
+    }).promise;
+
+    const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const d = imageData.data;
+    for (let k = 0; k < d.length; k += 4) {
+      d[k] = 255 - d[k];
+      d[k + 1] = 255 - d[k + 1];
+      d[k + 2] = 255 - d[k + 2];
+    }
+    ctx.putImageData(imageData, 0, 0);
+
+    const png = await canvasToPngBytes(canvas);
+    const image = await newDoc.embedPng(png);
+    const newPage = newDoc.addPage([image.width, image.height]);
+    newPage.drawImage(image, {
+      x: 0,
+      y: 0,
+      width: image.width,
+      height: image.height,
+    });
+    canvas.width = 0;
+    canvas.height = 0;
+  }
+
+  onProgress?.(95, "Saving…");
+  const result = await newDoc.save();
+  onProgress?.(100, "Done");
+  return result;
+}
+
+// ---------------------------------------------------------------------------
+// Posterize — split each page into an R×C grid of tiles, one tile per page.
+// Ported from BentoPDF's posterize tool (pdfjs render → tile → pdf-lib).
+// ---------------------------------------------------------------------------
+
+export interface PosterizeConfig {
+  rows: number;
+  cols: number;
+  pageSize: "A4" | "Letter" | "Legal";
+  orientation: "portrait" | "landscape" | "auto";
+}
+
+const POSTERIZE_SIZES: Record<string, [number, number]> = {
+  A4: [595.28, 841.89],
+  Letter: [612, 792],
+  Legal: [612, 1008],
+};
+
+export async function posterizePdf(
+  bytes: Uint8Array,
+  config: PosterizeConfig,
+  onProgress?: ProgressCallback,
+): Promise<Uint8Array> {
+  const pdfJsDoc = await loadPdfJs(bytes);
+  const newDoc = await PDFDocument.create();
+  const { rows, cols } = config;
+
+  for (let i = 0; i < pdfJsDoc.numPages; i++) {
+    onProgress?.(
+      Math.round((i / pdfJsDoc.numPages) * 90),
+      `Tiling page ${i + 1} of ${pdfJsDoc.numPages}…`,
+    );
+    const page = await pdfJsDoc.getPage(i + 1);
+    const viewport = page.getViewport({ scale: 2 });
+    const canvas = document.createElement("canvas");
+    canvas.width = viewport.width;
+    canvas.height = viewport.height;
+    const ctx = canvas.getContext("2d")!;
+    await page.render({
+      canvasContext: ctx as unknown as CanvasRenderingContext2D,
+      viewport,
+    }).promise;
+
+    let [targetW, targetH] =
+      POSTERIZE_SIZES[config.pageSize] ?? POSTERIZE_SIZES.A4;
+    let orientation = config.orientation;
+    if (orientation === "auto") {
+      orientation = viewport.width > viewport.height ? "landscape" : "portrait";
+    }
+    if (orientation === "landscape" && targetW < targetH) {
+      [targetW, targetH] = [targetH, targetW];
+    } else if (orientation === "portrait" && targetW > targetH) {
+      [targetW, targetH] = [targetH, targetW];
+    }
+
+    const tileW = canvas.width / cols;
+    const tileH = canvas.height / rows;
+
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const tileCanvas = document.createElement("canvas");
+        tileCanvas.width = tileW;
+        tileCanvas.height = tileH;
+        const tileCtx = tileCanvas.getContext("2d")!;
+        tileCtx.drawImage(
+          canvas,
+          c * tileW,
+          r * tileH,
+          tileW,
+          tileH,
+          0,
+          0,
+          tileW,
+          tileH,
+        );
+        const png = await canvasToPngBytes(tileCanvas);
+        const image = await newDoc.embedPng(png);
+        const outPage = newDoc.addPage([targetW, targetH]);
+        const scale = Math.min(targetW / tileW, targetH / tileH);
+        const w = tileW * scale;
+        const h = tileH * scale;
+        outPage.drawImage(image, {
+          x: (targetW - w) / 2,
+          y: (targetH - h) / 2,
+          width: w,
+          height: h,
+        });
+      }
+    }
+    canvas.width = 0;
+    canvas.height = 0;
+  }
+
+  onProgress?.(95, "Saving…");
+  const result = await newDoc.save();
+  onProgress?.(100, "Done");
+  return result;
+}
+
+// ---------------------------------------------------------------------------
+// Adjust Colors — brightness / contrast / saturation / grayscale per page.
+// Ported from BentoPDF's adjust-colors (image-effects.ts formulas).
+// ---------------------------------------------------------------------------
+
+export interface AdjustColorsConfig {
+  brightness: number; // -100..100
+  contrast: number; // -100..100
+  saturation: number; // -100..100
+  grayscale: boolean;
+}
+
+function rgbToHslLocal(
+  r: number,
+  g: number,
+  b: number,
+): [number, number, number] {
+  r /= 255;
+  g /= 255;
+  b /= 255;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const l = (max + min) / 2;
+  let h = 0;
+  let s = 0;
+  if (max !== min) {
+    const d = max - min;
+    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    if (max === r) h = ((g - b) / d + (g < b ? 6 : 0)) / 6;
+    else if (max === g) h = ((b - r) / d + 2) / 6;
+    else h = ((r - g) / d + 4) / 6;
+  }
+  return [h, s, l];
+}
+
+function hslToRgbLocal(
+  h: number,
+  s: number,
+  l: number,
+): [number, number, number] {
+  if (s === 0) {
+    const v = Math.round(l * 255);
+    return [v, v, v];
+  }
+  const hue2rgb = (p: number, q: number, t: number): number => {
+    if (t < 0) t += 1;
+    if (t > 1) t -= 1;
+    if (t < 1 / 6) return p + (q - p) * 6 * t;
+    if (t < 1 / 2) return q;
+    if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
+    return p;
+  };
+  const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+  const p = 2 * l - q;
+  return [
+    Math.round(hue2rgb(p, q, h + 1 / 3) * 255),
+    Math.round(hue2rgb(p, q, h) * 255),
+    Math.round(hue2rgb(p, q, h - 1 / 3) * 255),
+  ];
+}
+
+export async function adjustColors(
+  bytes: Uint8Array,
+  config: AdjustColorsConfig,
+  onProgress?: ProgressCallback,
+): Promise<Uint8Array> {
+  const pdfJsDoc = await loadPdfJs(bytes);
+  const newDoc = await PDFDocument.create();
+  const contrastFactor =
+    config.contrast !== 0
+      ? (259 * (config.contrast + 255)) / (255 * (259 - config.contrast))
+      : 1;
+
+  for (let i = 0; i < pdfJsDoc.numPages; i++) {
+    onProgress?.(
+      Math.round((i / pdfJsDoc.numPages) * 90),
+      `Adjusting page ${i + 1} of ${pdfJsDoc.numPages}…`,
+    );
+    const page = await pdfJsDoc.getPage(i + 1);
+    const viewport = page.getViewport({ scale: 1.5 });
+    const canvas = document.createElement("canvas");
+    canvas.width = viewport.width;
+    canvas.height = viewport.height;
+    const ctx = canvas.getContext("2d")!;
+    await page.render({
+      canvasContext: ctx as unknown as CanvasRenderingContext2D,
+      viewport,
+    }).promise;
+
+    const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const d = imageData.data;
+    for (let k = 0; k < d.length; k += 4) {
+      let r = d[k];
+      let g = d[k + 1];
+      let b = d[k + 2];
+
+      if (config.brightness !== 0) {
+        const adj = config.brightness * 2.55;
+        r += adj;
+        g += adj;
+        b += adj;
+      }
+      if (config.contrast !== 0) {
+        r = contrastFactor * (r - 128) + 128;
+        g = contrastFactor * (g - 128) + 128;
+        b = contrastFactor * (b - 128) + 128;
+      }
+      if (config.saturation !== 0) {
+        const [h, s, l] = rgbToHslLocal(
+          Math.max(0, Math.min(255, r)),
+          Math.max(0, Math.min(255, g)),
+          Math.max(0, Math.min(255, b)),
+        );
+        const satAdj = config.saturation / 100;
+        let ns = satAdj > 0 ? s + (1 - s) * satAdj : s * (1 + satAdj);
+        ns = Math.max(0, Math.min(1, ns));
+        [r, g, b] = hslToRgbLocal(h, ns, l);
+      }
+      if (config.grayscale) {
+        const grey = Math.round(0.299 * r + 0.587 * g + 0.114 * b);
+        r = grey;
+        g = grey;
+        b = grey;
+      }
+      d[k] = Math.max(0, Math.min(255, r));
+      d[k + 1] = Math.max(0, Math.min(255, g));
+      d[k + 2] = Math.max(0, Math.min(255, b));
+    }
+    ctx.putImageData(imageData, 0, 0);
+
+    const png = await canvasToPngBytes(canvas);
+    const image = await newDoc.embedPng(png);
+    const newPage = newDoc.addPage([image.width, image.height]);
+    newPage.drawImage(image, {
+      x: 0,
+      y: 0,
+      width: image.width,
+      height: image.height,
+    });
+    canvas.width = 0;
+    canvas.height = 0;
+  }
+
+  onProgress?.(95, "Saving…");
+  const result = await newDoc.save();
+  onProgress?.(100, "Done");
+  return result;
+}
+
+// ---------------------------------------------------------------------------
+// Scanner Effect — simulate a scanned document (grayscale + contrast + noise).
+// Ported from BentoPDF's scanner-effect (image-effects.ts applyScannerEffect).
+// ---------------------------------------------------------------------------
+
+export interface ScannerEffectConfig {
+  grayscale: boolean;
+  contrast: number; // -100..100
+  brightness: number; // -100..100
+  noise: number; // 0..50
+  yellowish: number; // 0..100
+}
+
+export async function scannerEffect(
+  bytes: Uint8Array,
+  config: ScannerEffectConfig,
+  onProgress?: ProgressCallback,
+): Promise<Uint8Array> {
+  const pdfJsDoc = await loadPdfJs(bytes);
+  const newDoc = await PDFDocument.create();
+  const contrastFactor =
+    config.contrast !== 0
+      ? (259 * (config.contrast + 255)) / (255 * (259 - config.contrast))
+      : 1;
+
+  for (let i = 0; i < pdfJsDoc.numPages; i++) {
+    onProgress?.(
+      Math.round((i / pdfJsDoc.numPages) * 90),
+      `Scanning page ${i + 1} of ${pdfJsDoc.numPages}…`,
+    );
+    const page = await pdfJsDoc.getPage(i + 1);
+    const viewport = page.getViewport({ scale: 2 });
+    const canvas = document.createElement("canvas");
+    canvas.width = viewport.width;
+    canvas.height = viewport.height;
+    const ctx = canvas.getContext("2d")!;
+    await page.render({
+      canvasContext: ctx as unknown as CanvasRenderingContext2D,
+      viewport,
+    }).promise;
+
+    const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const d = imageData.data;
+    for (let k = 0; k < d.length; k += 4) {
+      let r = d[k];
+      let g = d[k + 1];
+      let b = d[k + 2];
+      if (config.grayscale) {
+        const grey = Math.round(0.299 * r + 0.587 * g + 0.114 * b);
+        r = grey;
+        g = grey;
+        b = grey;
+      }
+      if (config.brightness !== 0) {
+        r += config.brightness;
+        g += config.brightness;
+        b += config.brightness;
+      }
+      if (config.contrast !== 0) {
+        r = contrastFactor * (r - 128) + 128;
+        g = contrastFactor * (g - 128) + 128;
+        b = contrastFactor * (b - 128) + 128;
+      }
+      if (config.yellowish > 0) {
+        const intensity = config.yellowish / 50;
+        r += 20 * intensity;
+        g += 12 * intensity;
+        b -= 15 * intensity;
+      }
+      if (config.noise > 0) {
+        const n = (Math.random() - 0.5) * config.noise;
+        r += n;
+        g += n;
+        b += n;
+      }
+      d[k] = Math.max(0, Math.min(255, r));
+      d[k + 1] = Math.max(0, Math.min(255, g));
+      d[k + 2] = Math.max(0, Math.min(255, b));
+    }
+    ctx.putImageData(imageData, 0, 0);
+
+    const jpeg = await canvasToJpegBytes(canvas, 0.85);
+    const image = await newDoc.embedJpg(jpeg);
+    const newPage = newDoc.addPage([image.width, image.height]);
+    newPage.drawImage(image, {
+      x: 0,
+      y: 0,
+      width: image.width,
+      height: image.height,
+    });
+    canvas.width = 0;
+    canvas.height = 0;
+  }
+
+  onProgress?.(95, "Saving…");
+  const result = await newDoc.save();
+  onProgress?.(100, "Done");
+  return result;
+}
+
+// ---------------------------------------------------------------------------
+// PDF → WebP — rasterize each page to a WebP image (ZIP of one per page).
+// ---------------------------------------------------------------------------
+
+export async function pdfToWebp(
+  bytes: Uint8Array,
+  dpi: 72 | 96 | 150 | 300,
+  onProgress?: ProgressCallback,
+): Promise<PdfToPngResult[]> {
+  const pdfJsDoc = await loadPdfJs(bytes);
+  const scale = dpi / 72;
+  const results: PdfToPngResult[] = [];
+
+  for (let i = 0; i < pdfJsDoc.numPages; i++) {
+    onProgress?.(
+      Math.round((i / pdfJsDoc.numPages) * 95),
+      `Rendering page ${i + 1}…`,
+    );
+    const page = await pdfJsDoc.getPage(i + 1);
+    const viewport = page.getViewport({ scale });
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(viewport.width);
+    canvas.height = Math.round(viewport.height);
+    const ctx = canvas.getContext("2d")!;
+    await page.render({
+      canvasContext: ctx as unknown as CanvasRenderingContext2D,
+      viewport,
+    }).promise;
+
+    const data = await new Promise<Uint8Array>((resolve, reject) => {
+      canvas.toBlob(
+        (blob) => {
+          if (!blob) {
+            reject(new Error("Canvas toBlob returned null"));
+            return;
+          }
+          blob
+            .arrayBuffer()
+            .then((ab) => resolve(new Uint8Array(ab)))
+            .catch(reject);
+        },
+        "image/webp",
+        0.9,
+      );
+    });
+    results.push({
+      filename: `page-${String(i + 1).padStart(4, "0")}.webp`,
+      data,
+    });
+    canvas.width = 0;
+    canvas.height = 0;
+  }
+
+  onProgress?.(100, "Done");
+  return results;
+}
+
+// ---------------------------------------------------------------------------
+// PDF → SVG — vector conversion via PyMuPDF (one SVG per page).
+// ---------------------------------------------------------------------------
+
+export async function pdfToSvg(
+  bytes: Uint8Array,
+  onProgress?: ProgressCallback,
+): Promise<Array<{ filename: string; data: string }>> {
+  onProgress?.(0, "Loading vector engine…");
+  const engine = await loadPyMuPDF();
+  const document = await engine.open(pdfBlob(bytes));
+  const results: Array<{ filename: string; data: string }> = [];
+  try {
+    for (let i = 0; i < document.pageCount; i++) {
+      onProgress?.(
+        Math.round(((i + 1) / document.pageCount) * 95),
+        `Converting page ${i + 1} of ${document.pageCount}…`,
+      );
+      results.push({
+        filename: `page-${String(i + 1).padStart(4, "0")}.svg`,
+        data: document.getPage(i).toSvg(),
+      });
+    }
+  } finally {
+    document.close();
+  }
+  onProgress?.(100, "Done");
+  return results;
 }

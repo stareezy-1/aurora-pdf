@@ -4,19 +4,20 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "tsc -b && vite build && node prerender.mjs",
+    "prepare:wasm": "node scripts/prepare-libreoffice-assets.mjs",
+    "dev": "npm run prepare:wasm && vite",
+    "build": "npm run prepare:wasm && tsc -b && vite build && node prerender.mjs",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test": "vitest --run"
   },
   "dependencies": {
+    "@matbee/libreoffice-converter": "2.5.0",
+    "@neslinesli93/qpdf-wasm": "0.3.0",
     "@sentry/react": "8",
     "@stareezy-ui/tokens": "^0.1.2",
-    "docx": "8.5.0",
     "html2canvas": "1.4.1",
     "jszip": "3.10.1",
-    "mammoth": "1.8.0",
     "pdf-lib": "1.17.1",
     "pdfjs-dist": "4.4.168",
     "react": "19.2.0",
@@ -24,7 +25,7 @@
     "react-router": "7.6.2",
     "tesseract.js": "5.1.1",
     "uuid": "9.0.1",
-    "xlsx": "0.18.5",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
     "zustand": "5.0.5"
   },
   "devDependencies": {

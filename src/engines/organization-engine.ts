@@ -31,6 +31,7 @@ import type {
   PageNumberConfig,
 } from "@/types/tool.types";
 import { parseRange } from "@/lib/range-parser";
+import { loadPdfDocument } from "@/engines/pdf-loader";
 import {
   InvalidPageRangeError,
   PageRangeOutOfBoundsError,
@@ -149,7 +150,7 @@ export async function mergePdfs(
       Math.round((i / fileBuffers.length) * 90),
       `Merging file ${i + 1} of ${fileBuffers.length}…`,
     );
-    const src = await PDFDocument.load(copyBytes(fileBuffers[i]));
+    const src = await loadPdfDocument(fileBuffers[i]);
     const indices = src.getPageIndices();
     const copied = await merged.copyPages(src, indices);
     copied.forEach((p) => merged.addPage(p));
@@ -170,7 +171,7 @@ export async function extractPageRange(
   totalPages: number,
 ): Promise<Uint8Array> {
   const indices = resolvePageIndices(pageRange, totalPages);
-  const src = await PDFDocument.load(copyBytes(bytes));
+  const src = await loadPdfDocument(bytes);
   const newDoc = await PDFDocument.create();
   const copied = await newDoc.copyPages(src, indices);
   copied.forEach((p) => newDoc.addPage(p));
@@ -186,7 +187,7 @@ export async function reversePages(
   pageRange?: string,
   totalPages?: number,
 ): Promise<Uint8Array> {
-  const src = await PDFDocument.load(copyBytes(bytes));
+  const src = await loadPdfDocument(bytes);
   const total = src.getPageCount();
   const effectiveTotal = totalPages ?? total;
 
@@ -220,7 +221,7 @@ export async function rotatePageRange(
   rotations: Array<{ pageIndex: number; degrees: 90 | 180 | 270 }>,
   totalPages: number,
 ): Promise<Uint8Array> {
-  const pdfDoc = await PDFDocument.load(copyBytes(bytes));
+  const pdfDoc = await loadPdfDocument(bytes);
   const pages = pdfDoc.getPages();
   for (const { pageIndex, degrees: deg } of rotations) {
     if (pageIndex >= 0 && pageIndex < totalPages && pageIndex < pages.length) {
@@ -247,7 +248,7 @@ export async function insertBlankPage(
   pageSize: "A4" | "Letter" | "Legal",
   orientation: "portrait" | "landscape",
 ): Promise<Uint8Array> {
-  const pdfDoc = await PDFDocument.load(copyBytes(bytes));
+  const pdfDoc = await loadPdfDocument(bytes);
   const [w, h] = PAGE_SIZES[pageSize] ?? PAGE_SIZES.A4;
   const [width, height] = orientation === "landscape" ? [h, w] : [w, h];
   pdfDoc.insertPage(position, [width, height]);
@@ -271,7 +272,7 @@ export async function applyPageNumbers(
   },
   onProgress?: ProgressCallback,
 ): Promise<Uint8Array> {
-  const pdfDoc = await PDFDocument.load(copyBytes(bytes));
+  const pdfDoc = await loadPdfDocument(bytes);
   const pages = pdfDoc.getPages();
   const totalPages = pages.length;
   const font = await pdfDoc.embedFont(resolveStandardFont(config.fontFamily));
@@ -370,7 +371,7 @@ export async function applyHeaderFooter(
   onProgress?: ProgressCallback,
   filename = "document.pdf",
 ): Promise<Uint8Array> {
-  const pdfDoc = await PDFDocument.load(copyBytes(bytes));
+  const pdfDoc = await loadPdfDocument(bytes);
   const pages = pdfDoc.getPages();
   const totalPages = pages.length;
   const font = await pdfDoc.embedFont(resolveStandardFont(config.fontFamily));
@@ -451,7 +452,7 @@ export async function cropPages(
   bytes: Uint8Array,
   config: CropConfig,
 ): Promise<Uint8Array> {
-  const pdfDoc = await PDFDocument.load(copyBytes(bytes));
+  const pdfDoc = await loadPdfDocument(bytes);
   const pages = pdfDoc.getPages();
   const totalPages = pages.length;
 
@@ -570,7 +571,7 @@ export async function removeBlankPages(
     return { bytes, removedIndices: [] };
   }
 
-  const pdfDoc = await PDFDocument.load(copyBytes(bytes));
+  const pdfDoc = await loadPdfDocument(bytes);
   const total = pdfDoc.getPageCount();
   const toRemove = new Set(indicesToRemove);
   const keepIndices = Array.from({ length: total }, (_, i) => i).filter(
@@ -608,7 +609,7 @@ export async function applyBookmarks(
   bytes: Uint8Array,
   bookmarkTree: BookmarkNode[],
 ): Promise<Uint8Array> {
-  const pdfDoc = await PDFDocument.load(copyBytes(bytes));
+  const pdfDoc = await loadPdfDocument(bytes);
   const context = pdfDoc.context;
   const pageCount = pdfDoc.getPageCount();
 
@@ -718,7 +719,7 @@ export async function generateTableOfContents(
   bookmarkTree: BookmarkNode[],
   config: TocConfig,
 ): Promise<Uint8Array> {
-  const pdfDoc = await PDFDocument.load(copyBytes(bytes));
+  const pdfDoc = await loadPdfDocument(bytes);
   const fontName = resolveStandardFont(config.fontFamily ?? "Helvetica");
   const font = await pdfDoc.embedFont(fontName);
   const boldFont = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
@@ -887,7 +888,7 @@ export async function applyPageLabels(
     return bytes;
   }
 
-  const pdfDoc = await PDFDocument.load(copyBytes(bytes));
+  const pdfDoc = await loadPdfDocument(bytes);
   const context = pdfDoc.context;
 
   // Sort ranges by startPage ascending
@@ -975,7 +976,7 @@ export async function applyBatesNumbering(
   const results: Uint8Array[] = [];
 
   for (let fileIdx = 0; fileIdx < fileBuffers.length; fileIdx++) {
-    const pdfDoc = await PDFDocument.load(copyBytes(fileBuffers[fileIdx]));
+    const pdfDoc = await loadPdfDocument(fileBuffers[fileIdx]);
     const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
     const pages = pdfDoc.getPages();
 
@@ -1048,4 +1049,250 @@ export async function applyBatesNumbering(
 
   onProgress?.(100, "Done");
   return results;
+}
+
+// ---------------------------------------------------------------------------
+// N-up — place multiple source pages onto each output sheet (grid layout).
+// Ported from BentoPDF's n-up-pdf tool (pdf-lib embedPage + drawPage).
+// ---------------------------------------------------------------------------
+
+export interface NUpConfig {
+  perSheet: 2 | 4 | 9 | 16;
+  pageSize: "A4" | "Letter" | "Legal";
+  orientation: "portrait" | "landscape" | "auto";
+  margins: boolean;
+  border: boolean;
+}
+
+/** Grid columns × rows for each pages-per-sheet count. */
+const NUP_GRID: Record<number, [number, number]> = {
+  2: [2, 1],
+  4: [2, 2],
+  9: [3, 3],
+  16: [4, 4],
+};
+
+export async function nUpPdf(
+  bytes: Uint8Array,
+  config: NUpConfig,
+  onProgress?: ProgressCallback,
+): Promise<Uint8Array> {
+  onProgress?.(5, "Loading PDF…");
+  const src = await loadPdfDocument(bytes);
+  const srcPages = src.getPages();
+  const newDoc = await PDFDocument.create();
+
+  const dims = NUP_GRID[config.perSheet];
+  let [pageWidth, pageHeight] = PAGE_SIZES[config.pageSize] ?? PAGE_SIZES.A4;
+
+  let orientation = config.orientation;
+  if (orientation === "auto") {
+    const first = srcPages[0];
+    const srcLandscape = first.getWidth() > first.getHeight();
+    orientation = srcLandscape && dims[0] > dims[1] ? "landscape" : "portrait";
+  }
+  if (orientation === "landscape" && pageWidth < pageHeight) {
+    [pageWidth, pageHeight] = [pageHeight, pageWidth];
+  }
+
+  const margin = config.margins ? 36 : 0;
+  const gutter = config.margins ? 10 : 0;
+  const usableWidth = pageWidth - margin * 2;
+  const usableHeight = pageHeight - margin * 2;
+  const cellWidth = (usableWidth - gutter * (dims[0] - 1)) / dims[0];
+  const cellHeight = (usableHeight - gutter * (dims[1] - 1)) / dims[1];
+
+  const perSheet = config.perSheet;
+  for (let i = 0; i < srcPages.length; i += perSheet) {
+    onProgress?.(
+      Math.round((i / srcPages.length) * 90),
+      `Composing sheet ${Math.floor(i / perSheet) + 1}…`,
+    );
+    const chunk = srcPages.slice(i, i + perSheet);
+    const outPage = newDoc.addPage([pageWidth, pageHeight]);
+
+    for (let j = 0; j < chunk.length; j++) {
+      const embedded = await newDoc.embedPage(chunk[j]);
+      const scale = Math.min(
+        cellWidth / embedded.width,
+        cellHeight / embedded.height,
+      );
+      const w = embedded.width * scale;
+      const h = embedded.height * scale;
+      const row = Math.floor(j / dims[0]);
+      const col = j % dims[0];
+      const cellX = margin + col * (cellWidth + gutter);
+      const cellY = pageHeight - margin - (row + 1) * cellHeight - row * gutter;
+      const x = cellX + (cellWidth - w) / 2;
+      const y = cellY + (cellHeight - h) / 2;
+
+      outPage.drawPage(embedded, { x, y, width: w, height: h });
+      if (config.border) {
+        outPage.drawRectangle({
+          x,
+          y,
+          width: w,
+          height: h,
+          borderColor: rgb(0.7, 0.7, 0.7),
+          borderWidth: 1,
+        });
+      }
+    }
+  }
+
+  onProgress?.(95, "Saving…");
+  const result = await newDoc.save();
+  onProgress?.(100, "Done");
+  return result;
+}
+
+// ---------------------------------------------------------------------------
+// Booklet — saddle-stitch imposition (2 source pages per landscape sheet side).
+// Ported from BentoPDF's pdf-booklet tool (booklet mode).
+// ---------------------------------------------------------------------------
+
+export interface BookletConfig {
+  paperSize: "A4" | "Letter" | "Legal";
+}
+
+export async function bookletPdf(
+  bytes: Uint8Array,
+  config: BookletConfig,
+  onProgress?: ProgressCallback,
+): Promise<Uint8Array> {
+  onProgress?.(5, "Loading PDF…");
+  const sourceDoc = await loadPdfDocument(bytes);
+  const outputDoc = await PDFDocument.create();
+
+  const totalPages = sourceDoc.getPageCount();
+  const totalRounded = Math.ceil(totalPages / 4) * 4;
+  const numSheets = Math.ceil(totalPages / 4) * 2;
+
+  let [portW, portH] = PAGE_SIZES[config.paperSize] ?? PAGE_SIZES.A4;
+  // Booklet sheets are landscape (two portrait pages side by side).
+  const sheetWidth = Math.max(portW, portH);
+  const sheetHeight = Math.min(portW, portH);
+  const cellWidth = sheetWidth / 2;
+  const padding = 10;
+
+  for (let sheetIndex = 0; sheetIndex < numSheets; sheetIndex++) {
+    onProgress?.(
+      Math.round((sheetIndex / numSheets) * 90),
+      `Imposing sheet ${sheetIndex + 1} of ${numSheets}…`,
+    );
+    const outputPage = outputDoc.addPage([sheetWidth, sheetHeight]);
+    const physicalSheet = Math.floor(sheetIndex / 2);
+    const isFront = sheetIndex % 2 === 0;
+
+    for (let col = 0; col < 2; col++) {
+      let pageNumber: number;
+      if (isFront) {
+        pageNumber =
+          col === 0 ? totalRounded - 2 * physicalSheet : 2 * physicalSheet + 1;
+      } else {
+        pageNumber =
+          col === 0
+            ? 2 * physicalSheet + 2
+            : totalRounded - 2 * physicalSheet - 1;
+      }
+
+      if (pageNumber >= 1 && pageNumber <= totalPages) {
+        const [embedded] = await outputDoc.embedPdf(sourceDoc, [
+          pageNumber - 1,
+        ]);
+        const availW = cellWidth - padding * 2;
+        const availH = sheetHeight - padding * 2;
+        const scale = Math.min(
+          availW / embedded.width,
+          availH / embedded.height,
+        );
+        const w = embedded.width * scale;
+        const h = embedded.height * scale;
+        const x = col * cellWidth + padding + (availW - w) / 2;
+        const y = padding + (availH - h) / 2;
+        outputPage.drawPage(embedded, { x, y, width: w, height: h });
+      }
+    }
+  }
+
+  onProgress?.(95, "Saving…");
+  const result = await outputDoc.save();
+  onProgress?.(100, "Done");
+  return result;
+}
+
+// ---------------------------------------------------------------------------
+// Background Color — paint a solid color behind existing page content.
+// ---------------------------------------------------------------------------
+
+export async function backgroundColorPdf(
+  bytes: Uint8Array,
+  hexColor: string,
+  onProgress?: ProgressCallback,
+): Promise<Uint8Array> {
+  onProgress?.(5, "Loading PDF…");
+  const src = await loadPdfDocument(bytes);
+  const newDoc = await PDFDocument.create();
+  const { r, g, b } = hexToRgb(hexColor);
+  const pageCount = src.getPageCount();
+
+  for (let i = 0; i < pageCount; i++) {
+    onProgress?.(
+      Math.round((i / pageCount) * 90),
+      `Applying background to page ${i + 1} of ${pageCount}…`,
+    );
+    const embedded = await newDoc.embedPage(src.getPage(i));
+    const { width, height } = embedded;
+    const page = newDoc.addPage([width, height]);
+    page.drawRectangle({
+      x: 0,
+      y: 0,
+      width,
+      height,
+      color: rgb(r, g, b),
+    });
+    page.drawPage(embedded, { x: 0, y: 0, width, height });
+  }
+
+  onProgress?.(95, "Saving…");
+  const result = await newDoc.save();
+  onProgress?.(100, "Done");
+  return result;
+}
+
+// ---------------------------------------------------------------------------
+// Alternate Merge — interleave pages from two or more PDFs round-robin.
+// ---------------------------------------------------------------------------
+
+export async function alternateMerge(
+  buffers: Uint8Array[],
+  onProgress?: ProgressCallback,
+): Promise<Uint8Array> {
+  if (buffers.length < 2) {
+    throw new Error("Alternate merge needs at least two PDF files.");
+  }
+  onProgress?.(5, "Loading files…");
+  const docs = await Promise.all(
+    buffers.map((b) => loadPdfDocument(b)),
+  );
+  const newDoc = await PDFDocument.create();
+  const maxPages = Math.max(...docs.map((d) => d.getPageCount()));
+
+  for (let i = 0; i < maxPages; i++) {
+    onProgress?.(
+      Math.round((i / maxPages) * 90),
+      `Interleaving page ${i + 1}…`,
+    );
+    for (const d of docs) {
+      if (i < d.getPageCount()) {
+        const [pg] = await newDoc.copyPages(d, [i]);
+        newDoc.addPage(pg);
+      }
+    }
+  }
+
+  onProgress?.(95, "Saving…");
+  const result = await newDoc.save();
+  onProgress?.(100, "Done");
+  return result;
 }
