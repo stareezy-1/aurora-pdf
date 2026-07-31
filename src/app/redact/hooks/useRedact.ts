@@ -6,7 +6,8 @@
  */
 
 import { useState, useCallback } from "react";
-import { PDFDocument, rgb } from "pdf-lib";
+import { rgb } from "pdf-lib";
+import { loadPdfDocument } from "@/engines/pdf-loader";
 import { useFileSession } from "@/hooks/useFileSession";
 import { useAuroraStore } from "@/stores/aurora.store";
 
@@ -26,12 +27,6 @@ export interface RedactionRegion {
 let _counter = 0;
 function nextId(): string {
   return `redact-${Date.now()}-${++_counter}`;
-}
-
-function copyBytes(bytes: Uint8Array): Uint8Array {
-  return new Uint8Array(
-    bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
-  );
 }
 
 export function useRedact() {
@@ -154,7 +149,7 @@ export function useRedact() {
     updateProgress(0, "Loading PDF…");
 
     try {
-      const pdfDoc = await PDFDocument.load(copyBytes(session.bytes));
+      const pdfDoc = await loadPdfDocument(session.bytes);
       const pages = pdfDoc.getPages();
 
       // We need the preview image dimensions for coordinate mapping

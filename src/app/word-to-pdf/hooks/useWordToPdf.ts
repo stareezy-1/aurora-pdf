@@ -28,15 +28,7 @@ export function useWordToPdf() {
   });
 
   function handleError(msg: string) {
-    if (msg.toLowerCase().includes(".doc")) {
-      useAuroraStore
-        .getState()
-        .failSession(
-          "Only .docx files are supported. The older .doc format is not accepted.",
-        );
-    } else {
-      useAuroraStore.getState().failSession(msg);
-    }
+    useAuroraStore.getState().failSession(msg);
   }
 
   function handleReset() {

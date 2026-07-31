@@ -7,7 +7,7 @@
  */
 
 import { useState, useCallback, useRef } from "react";
-import { PDFDocument } from "pdf-lib";
+import { loadPdfDocument } from "@/engines/pdf-loader";
 import { useFileSession } from "@/hooks/useFileSession";
 import { useAuroraStore } from "@/stores/aurora.store";
 
@@ -41,12 +41,6 @@ export interface FormFieldDef {
 let _counter = 0;
 function nextId(type: FieldType): string {
   return `${type}-${Date.now()}-${++_counter}`;
-}
-
-function copyBytes(bytes: Uint8Array): Uint8Array {
-  return new Uint8Array(
-    bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
-  );
 }
 
 export function useFormBuilder() {
@@ -121,7 +115,7 @@ export function useFormBuilder() {
     updateProgress(0, "Loading PDF…");
 
     try {
-      const pdfDoc = await PDFDocument.load(copyBytes(session.bytes));
+      const pdfDoc = await loadPdfDocument(session.bytes);
       const pages = pdfDoc.getPages();
       const form = pdfDoc.getForm();
 

@@ -1,4 +1,5 @@
 import { PDFDocument, rgb, StandardFonts, degrees } from "pdf-lib";
+import { loadPdfDocument } from "@/engines/pdf-loader";
 import * as pdfjsLib from "pdfjs-dist";
 import type {
   ProgressCallback,
@@ -67,7 +68,7 @@ export async function compress(
   const quality = JPEG_QUALITY[level];
 
   // Load original with pdf-lib just to get page sizes
-  const srcDoc = await PDFDocument.load(copyBytes(bytes));
+  const srcDoc = await loadPdfDocument(bytes);
   const srcPages = srcDoc.getPages();
 
   // Create a brand-new document — this is what actually reduces size.
@@ -205,7 +206,7 @@ export async function deletePages(
   pdfBytes: Uint8Array,
   pageIndices: number[],
 ): Promise<Uint8Array> {
-  const pdfDoc = await PDFDocument.load(copyBytes(pdfBytes));
+  const pdfDoc = await loadPdfDocument(pdfBytes);
   const total = pdfDoc.getPageCount();
   const toDelete = new Set(pageIndices);
   const keepIndices = Array.from({ length: total }, (_, i) => i).filter(
@@ -225,7 +226,7 @@ export async function reorderPages(
   pdfBytes: Uint8Array,
   newOrder: number[],
 ): Promise<Uint8Array> {
-  const pdfDoc = await PDFDocument.load(copyBytes(pdfBytes));
+  const pdfDoc = await loadPdfDocument(pdfBytes);
   const newDoc = await PDFDocument.create();
   const copied = await newDoc.copyPages(pdfDoc, newOrder);
   copied.forEach((p) => newDoc.addPage(p));
@@ -240,7 +241,7 @@ export async function addTextAnnotation(
   pdfBytes: Uint8Array,
   annotation: TextAnnotation,
 ): Promise<Uint8Array> {
-  const pdfDoc = await PDFDocument.load(copyBytes(pdfBytes));
+  const pdfDoc = await loadPdfDocument(pdfBytes);
   const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
   const page = pdfDoc.getPage(annotation.pageIndex);
   const { r, g, b } = hexToRgb(annotation.color);
@@ -265,7 +266,7 @@ export async function addTextAnnotation(
 export async function getPageSizes(
   pdfBytes: Uint8Array,
 ): Promise<Array<{ width: number; height: number }>> {
-  const pdfDoc = await PDFDocument.load(copyBytes(pdfBytes));
+  const pdfDoc = await loadPdfDocument(pdfBytes);
   return pdfDoc.getPages().map((p) => p.getSize());
 }
 
@@ -285,7 +286,7 @@ export async function embedImageOverlay(
     height: number; // 0–1 normalized
   },
 ): Promise<Uint8Array> {
-  const pdfDoc = await PDFDocument.load(copyBytes(pdfBytes));
+  const pdfDoc = await loadPdfDocument(pdfBytes);
   const page = pdfDoc.getPage(opts.pageIndex);
   const { width: pw, height: ph } = page.getSize();
   const base64 = opts.dataUrl.split(",")[1];
@@ -312,7 +313,7 @@ export async function embedSignature(
   config: SignatureConfig,
 ): Promise<Uint8Array> {
   if (!config.dataUrl) throw new Error("No signature data URL provided.");
-  const pdfDoc = await PDFDocument.load(copyBytes(pdfBytes));
+  const pdfDoc = await loadPdfDocument(pdfBytes);
   const page = pdfDoc.getPage(config.pageIndex);
   const { width: pageWidth, height: pageHeight } = page.getSize();
   const base64 = config.dataUrl.split(",")[1];
@@ -354,7 +355,7 @@ export async function extractPages(
   pdfBytes: Uint8Array,
   pageIndices: number[],
 ): Promise<Uint8Array> {
-  const pdfDoc = await PDFDocument.load(copyBytes(pdfBytes));
+  const pdfDoc = await loadPdfDocument(pdfBytes);
   const newDoc = await PDFDocument.create();
   const copied = await newDoc.copyPages(pdfDoc, pageIndices);
   copied.forEach((p) => newDoc.addPage(p));
@@ -489,7 +490,7 @@ export async function rotatePages(
   pdfBytes: Uint8Array,
   rotations: Array<{ pageIndex: number; degrees: 90 | 180 | 270 }>,
 ): Promise<Uint8Array> {
-  const pdfDoc = await PDFDocument.load(copyBytes(pdfBytes));
+  const pdfDoc = await loadPdfDocument(pdfBytes);
   const pages = pdfDoc.getPages();
   for (const { pageIndex, degrees: deg } of rotations) {
     if (pageIndex < 0 || pageIndex >= pages.length) continue;
@@ -506,7 +507,7 @@ export async function duplicatePage(
   pdfBytes: Uint8Array,
   pageIndex: number,
 ): Promise<Uint8Array> {
-  const pdfDoc = await PDFDocument.load(copyBytes(pdfBytes));
+  const pdfDoc = await loadPdfDocument(pdfBytes);
   const total = pdfDoc.getPageCount();
   if (pageIndex < 0 || pageIndex >= total) {
     throw new Error(
@@ -527,7 +528,7 @@ export async function applyDrawOverlay(
   pageIndex: number,
   pathDataUrl: string,
 ): Promise<Uint8Array> {
-  const pdfDoc = await PDFDocument.load(copyBytes(pdfBytes));
+  const pdfDoc = await loadPdfDocument(pdfBytes);
   const page = pdfDoc.getPage(pageIndex);
   const base64 = pathDataUrl.split(",")[1];
   const pngBytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
@@ -550,7 +551,7 @@ export async function applyShapeOverlay(
   pageIndex: number,
   shape: ShapeAnnotation,
 ): Promise<Uint8Array> {
-  const pdfDoc = await PDFDocument.load(copyBytes(pdfBytes));
+  const pdfDoc = await loadPdfDocument(pdfBytes);
   const page = pdfDoc.getPage(pageIndex);
   const stroke = hexToRgb(shape.strokeColor);
   const strokeColor = rgb(stroke.r, stroke.g, stroke.b);
@@ -652,7 +653,7 @@ export async function applyPageNumbers(
   config: PageNumberConfig,
   onProgress: ProgressCallback,
 ): Promise<Uint8Array> {
-  const pdfDoc = await PDFDocument.load(copyBytes(pdfBytes));
+  const pdfDoc = await loadPdfDocument(pdfBytes);
   const pages = pdfDoc.getPages();
   const totalPages = pages.length;
   const font = await pdfDoc.embedFont(resolveStandardFont(config.fontFamily));
@@ -720,7 +721,7 @@ export async function encryptWithPassword(
   userPassword: string,
 ): Promise<Uint8Array> {
   // Normalise to a flat xref-table PDF (no xref streams) so our parser works
-  const pdfDoc = await PDFDocument.load(copyBytes(pdfBytes));
+  const pdfDoc = await loadPdfDocument(pdfBytes);
   const normalised = await pdfDoc.save({ useObjectStreams: false });
   return _encryptRC4_40(normalised, userPassword);
 }

@@ -4,6 +4,18 @@ import { resolve } from "path";
 import { VitePWA } from "vite-plugin-pwa";
 
 export default defineConfig({
+  server: {
+    headers: {
+      "Cross-Origin-Opener-Policy": "same-origin",
+      "Cross-Origin-Embedder-Policy": "require-corp",
+    },
+  },
+  preview: {
+    headers: {
+      "Cross-Origin-Opener-Policy": "same-origin",
+      "Cross-Origin-Embedder-Policy": "require-corp",
+    },
+  },
   plugins: [
     react(),
     VitePWA({
@@ -127,6 +139,7 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ["**/*.{js,css,html,svg,png,ico,woff2,wasm,mjs}"],
+        globIgnores: ["**/libreoffice-wasm/**"],
         // Include pdf.worker* and tesseract* in precache (removed globIgnores)
         runtimeCaching: [
           {
@@ -135,6 +148,16 @@ export default defineConfig({
             options: {
               cacheName: "google-fonts",
               expiration: { maxEntries: 10, maxAgeSeconds: 60 * 60 * 24 * 365 },
+            },
+          },
+          {
+            urlPattern: ({ url }: { url: URL }) =>
+              url.origin === self.location.origin &&
+              url.pathname.includes("/libreoffice-wasm/"),
+            handler: "CacheFirst",
+            options: {
+              cacheName: "aurora-libreoffice",
+              expiration: { maxEntries: 5, maxAgeSeconds: 60 * 60 * 24 * 365 },
             },
           },
           {
@@ -196,8 +219,6 @@ export default defineConfig({
           "pdfjs-dist": ["pdfjs-dist"],
           tesseract: ["tesseract.js"],
           xlsx: ["xlsx"],
-          mammoth: ["mammoth"],
-          docx: ["docx"],
           jszip: ["jszip"],
           html2canvas: ["html2canvas"],
         },

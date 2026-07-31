@@ -10,6 +10,7 @@ import { useFileSession } from "@/hooks/useFileSession";
 import { usePdfProcessor } from "@/hooks/usePdfProcessor";
 import { useAuroraStore } from "@/stores/aurora.store";
 import { PDFDocument, degrees } from "pdf-lib";
+import { loadPdfDocument } from "@/engines/pdf-loader";
 
 const PDF_ACCEPT = [{ mime: "application/pdf", extension: ".pdf" }];
 
@@ -62,7 +63,7 @@ export function useMultiTool() {
 
   const processor = usePdfProcessor<MultiToolPage[]>({
     processFn: async (bytes, pageList, onProgress) => {
-      const src = await PDFDocument.load(bytes);
+      const src = await loadPdfDocument(bytes);
       const out = await PDFDocument.create();
       const total = pageList.length;
 

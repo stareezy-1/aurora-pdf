@@ -12,7 +12,8 @@
  * Requirements: 4.1, 4.2, 4.3, 4.4, 4.5, 4.6, 4.7, 4.8, 4.9, 4.10
  */
 
-import { PDFDocument, degrees } from "pdf-lib";
+import { degrees } from "pdf-lib";
+import { loadPdfDocument } from "@/engines/pdf-loader";
 import type { SignaturePlacement, SavedSignature } from "@/types/tool.types";
 
 // ---------------------------------------------------------------------------
@@ -142,13 +143,6 @@ export function renameSignature(id: string, name: string): void {
 // PDF application
 // ---------------------------------------------------------------------------
 
-/** Copy bytes so pdf-lib doesn't detach the original ArrayBuffer. */
-function copyBytes(bytes: Uint8Array): Uint8Array {
-  return new Uint8Array(
-    bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
-  );
-}
-
 /**
  * Apply all SignaturePlacement[] to the PDF in a single pass.
  *
@@ -169,7 +163,7 @@ export async function applySignatures(
   }
 
   onProgress(10, "Loading PDF…");
-  const pdfDoc = await PDFDocument.load(copyBytes(bytes));
+  const pdfDoc = await loadPdfDocument(bytes);
   const pages = pdfDoc.getPages();
 
   for (let i = 0; i < placements.length; i++) {

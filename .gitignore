@@ -8,6 +8,10 @@ dist/
 out/
 storybook-static/
 *.tsbuildinfo
+public/libreoffice-wasm/
+
+# Local upstream reference
+bentopdf/
 
 # Environment
 .env

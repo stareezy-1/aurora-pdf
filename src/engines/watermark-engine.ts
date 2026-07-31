@@ -14,6 +14,7 @@
  */
 
 import { PDFDocument, rgb, StandardFonts, degrees } from "pdf-lib";
+import { loadPdfDocument } from "@/engines/pdf-loader";
 import type { WatermarkConfig } from "@/types/tool.types";
 import type { ProgressCallback } from "@/types/engine.types";
 
@@ -30,12 +31,6 @@ const EDGE_MARGIN = 40;
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-function copyBytes(bytes: Uint8Array): Uint8Array {
-  return new Uint8Array(
-    bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
-  );
-}
 
 function hexToRgb(hex: string): { r: number; g: number; b: number } {
   const clean = hex.replace("#", "");
@@ -212,10 +207,15 @@ function drawTextWatermark(opts: DrawTextWatermarkOpts): void {
     textWidth = text.length * fontSize * 0.5;
   }
 
-  // Draw text centered at (centerX, centerY)
+  // Anchor so the element's center stays at (centerX, centerY) after rotation.
+  // pdf-lib rotates about the (x, y) draw origin, so compensate with the same
+  // trigonometric offset BentoPDF uses (utils/pdf-operations.ts).
+  const rad = (rotation * Math.PI) / 180;
+  const halfW = textWidth / 2;
+  const halfH = fontSize / 2;
   page.drawText(text, {
-    x: centerX - textWidth / 2,
-    y: centerY - fontSize / 2,
+    x: centerX - Math.cos(rad) * halfW + Math.sin(rad) * halfH,
+    y: centerY - Math.sin(rad) * halfW - Math.cos(rad) * halfH,
     size: fontSize,
     font,
     color: rgb(color.r, color.g, color.b),
@@ -247,9 +247,13 @@ function drawImageWatermark(opts: DrawImageWatermarkOpts): void {
     centerY,
   } = opts;
 
+  // Center-anchor the rotated image (same compensation as BentoPDF).
+  const rad = (rotation * Math.PI) / 180;
+  const halfW = wmWidth / 2;
+  const halfH = wmHeight / 2;
   page.drawImage(image, {
-    x: centerX - wmWidth / 2,
-    y: centerY - wmHeight / 2,
+    x: centerX - Math.cos(rad) * halfW + Math.sin(rad) * halfH,
+    y: centerY - Math.sin(rad) * halfW - Math.cos(rad) * halfH,
     width: wmWidth,
     height: wmHeight,
     opacity,
@@ -387,7 +391,7 @@ export async function applyWatermark(
 ): Promise<Uint8Array> {
   onProgress(5, "Loading PDF…");
 
-  const pdfDoc = await PDFDocument.load(copyBytes(bytes));
+  const pdfDoc = await loadPdfDocument(bytes);
   const pages = pdfDoc.getPages();
   const totalPages = pages.length;
 

@@ -10,6 +10,9 @@ const DOCX_ACCEPT = [
     mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     extension: ".docx",
   },
+  { mime: "application/msword", extension: ".doc" },
+  { mime: "application/vnd.oasis.opendocument.text", extension: ".odt" },
+  { mime: "application/rtf", extension: ".rtf" },
 ];
 
 export default function WordToPdfPage() {
@@ -28,7 +31,7 @@ export default function WordToPdfPage() {
           accept={DOCX_ACCEPT}
           onFilesAccepted={(files) => vm.setPendingFile(files[0])}
           onError={vm.handleError}
-          aria-label="Drop a .docx file to convert to PDF"
+          aria-label="Drop a Word document (.doc, .docx, .odt, or .rtf) to convert to PDF"
           tool="word-to-pdf"
         />
       )}

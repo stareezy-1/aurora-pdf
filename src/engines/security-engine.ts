@@ -4,9 +4,9 @@
  *
  * Requirements: 8.1–8.7, 68.1–68.6, 69.1–69.4, 70.1–70.5, 71.1–71.4
  *
- * NOTE on AES-256: pdf-lib does not expose AES-256 encryption natively.
- * When 'aes-256' is selected, this engine applies RC4-128 (a stronger
- * variant of the built-in RC4-40) and documents the limitation inline.
+ * NOTE on encryption: encrypt/decrypt run on qpdf WASM (the same engine
+ * BentoPDF uses), giving real 256-bit AES encryption and password removal
+ * that interoperates with PDFs protected by other tools.
  *
  * NOTE on PKCS#12 / full CAdES-PAdES signing: a complete cryptographic
  * signature requires a PKCS#12 parser (e.g. node-forge or pkijs) which
@@ -17,7 +17,6 @@
  */
 
 import {
-  PDFDocument,
   PDFName,
   PDFString,
   PDFDict,
@@ -28,6 +27,8 @@ import {
 } from "pdf-lib";
 import type { ProgressCallback } from "@/types/engine.types";
 import { InvalidCertificateError } from "@/lib/errors";
+import { runQpdf, runQpdfMulti } from "@/engines/document-wasm-engine";
+import { loadPdfDocument } from "@/engines/pdf-loader";
 
 // ---------------------------------------------------------------------------
 // Internal helpers
@@ -40,297 +41,15 @@ function copyBytes(bytes: Uint8Array): Uint8Array {
 }
 
 // ---------------------------------------------------------------------------
-// RC4 stream cipher (used for RC4-128 encryption)
-// ---------------------------------------------------------------------------
-
-function rc4(key: Uint8Array, data: Uint8Array): Uint8Array {
-  const S = new Uint8Array(256);
-  for (let i = 0; i < 256; i++) S[i] = i;
-  let j = 0;
-  for (let i = 0; i < 256; i++) {
-    j = (j + S[i] + key[i % key.length]) & 0xff;
-    [S[i], S[j]] = [S[j], S[i]];
-  }
-  const out = new Uint8Array(data.length);
-  let x = 0,
-    y = 0;
-  for (let i = 0; i < data.length; i++) {
-    x = (x + 1) & 0xff;
-    y = (y + S[x]) & 0xff;
-    [S[x], S[y]] = [S[y], S[x]];
-    out[i] = data[i] ^ S[(S[x] + S[y]) & 0xff];
-  }
-  return out;
-}
-
-// ---------------------------------------------------------------------------
-// MD5 (RFC 1321) — used for RC4-128 key derivation
-// ---------------------------------------------------------------------------
-
-function md5(data: Uint8Array): Uint8Array {
-  const len = data.length;
-  const padLen = (len + 9 + 63) & ~63;
-  const buf = new Uint8Array(padLen);
-  buf.set(data);
-  buf[len] = 0x80;
-  const dv = new DataView(buf.buffer);
-  dv.setUint32(padLen - 8, (len * 8) >>> 0, true);
-  dv.setUint32(padLen - 4, Math.floor(len / 0x20000000) >>> 0, true);
-  const T = Array.from(
-    { length: 64 },
-    (_, i) => (Math.abs(Math.sin(i + 1)) * 0x100000000) >>> 0,
-  );
-  const S = [
-    7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 5, 9, 14, 20, 5,
-    9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11,
-    16, 23, 4, 11, 16, 23, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10,
-    15, 21,
-  ];
-  let a = 0x67452301,
-    b = 0xefcdab89,
-    c = 0x98badcfe,
-    d = 0x10325476;
-  const w32 = new Uint32Array(buf.buffer);
-  for (let i = 0; i < padLen / 4; i += 16) {
-    const M = w32.slice(i, i + 16);
-    let aa = a,
-      bb = b,
-      cc = c,
-      dd = d;
-    for (let k = 0; k < 64; k++) {
-      let F: number, g: number;
-      if (k < 16) {
-        F = (b & c) | (~b & d);
-        g = k;
-      } else if (k < 32) {
-        F = (d & b) | (~d & c);
-        g = (5 * k + 1) % 16;
-      } else if (k < 48) {
-        F = b ^ c ^ d;
-        g = (3 * k + 5) % 16;
-      } else {
-        F = c ^ (b | ~d);
-        g = (7 * k) % 16;
-      }
-      F = (F + a + M[g] + T[k]) >>> 0;
-      a = d;
-      d = c;
-      c = b;
-      b = (b + ((F << S[k]) | (F >>> (32 - S[k])))) >>> 0;
-    }
-    a = (a + aa) >>> 0;
-    b = (b + bb) >>> 0;
-    c = (c + cc) >>> 0;
-    d = (d + dd) >>> 0;
-  }
-  const r = new Uint8Array(16);
-  const rv = new DataView(r.buffer);
-  rv.setUint32(0, a, true);
-  rv.setUint32(4, b, true);
-  rv.setUint32(8, c, true);
-  rv.setUint32(12, d, true);
-  return r;
-}
-
-// ---------------------------------------------------------------------------
-// RC4-128 encryption (Standard Security Handler, Revision 3, 128-bit key)
-// Implements PDF 1.4 spec §3.5 algorithms 2, 3, 4 with KEY_LEN = 16.
-// ---------------------------------------------------------------------------
-
-function encryptRC4_128(
-  pdfBytes: Uint8Array,
-  userPassword: string,
-  ownerPassword: string,
-  permissionFlags: number,
-): Uint8Array {
-  function strToLatin1(s: string): Uint8Array {
-    const b = new Uint8Array(s.length);
-    for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i) & 0xff;
-    return b;
-  }
-  function toHex(b: Uint8Array): string {
-    return Array.from(b)
-      .map((x) => x.toString(16).padStart(2, "0"))
-      .join("");
-  }
-
-  const PAD = new Uint8Array([
-    0x28, 0xbf, 0x4e, 0x5e, 0x4e, 0x75, 0x8a, 0x41, 0x64, 0x00, 0x4e, 0x56,
-    0xff, 0xfa, 0x01, 0x08, 0x2e, 0x2e, 0x00, 0xb6, 0xd0, 0x68, 0x3e, 0x80,
-    0x2f, 0x0c, 0xa9, 0xfe, 0x64, 0x53, 0x69, 0x7a,
-  ]);
-  const KEY_LEN = 16; // 128-bit
-
-  function padPwd(pwd: string): Uint8Array {
-    const b = strToLatin1(pwd);
-    const r = new Uint8Array(32);
-    const n = Math.min(b.length, 32);
-    r.set(b.slice(0, n));
-    r.set(PAD.slice(0, 32 - n), n);
-    return r;
-  }
-
-  const fileId = new Uint8Array(16);
-  crypto.getRandomValues(fileId);
-
-  const userPad = padPwd(userPassword);
-  const ownerPad = padPwd(ownerPassword);
-
-  // Algorithm 3 (Rev 3): compute O entry
-  let oHash = md5(ownerPad);
-  for (let i = 0; i < 50; i++) oHash = md5(oHash);
-  let oKey = oHash.slice(0, KEY_LEN);
-  let oEntry = rc4(oKey, userPad);
-  for (let i = 1; i <= 19; i++) {
-    const k = oKey.map((b) => b ^ i);
-    oEntry = rc4(k, oEntry);
-  }
-
-  // Algorithm 2 (Rev 3): compute encryption key
-  const pVal = permissionFlags >>> 0;
-  const pBytes = new Uint8Array(4);
-  pBytes[0] = pVal & 0xff;
-  pBytes[1] = (pVal >> 8) & 0xff;
-  pBytes[2] = (pVal >> 16) & 0xff;
-  pBytes[3] = (pVal >> 24) & 0xff;
-
-  let keyInput = new Uint8Array([...userPad, ...oEntry, ...pBytes, ...fileId]);
-  let encKey = md5(keyInput).slice(0, KEY_LEN);
-  for (let i = 0; i < 50; i++) encKey = md5(encKey).slice(0, KEY_LEN);
-
-  // Algorithm 4 (Rev 3): compute U entry
-  let uEntry = md5(new Uint8Array([...PAD, ...fileId]));
-  uEntry = rc4(encKey, uEntry);
-  for (let i = 1; i <= 19; i++) {
-    const k = encKey.map((b) => b ^ i);
-    uEntry = rc4(k, uEntry);
-  }
-  // Pad U to 32 bytes
-  const uFull = new Uint8Array(32);
-  uFull.set(uEntry);
-
-  function objectKey(objNum: number, genNum: number): Uint8Array {
-    const k = new Uint8Array(KEY_LEN + 5);
-    k.set(encKey);
-    k[KEY_LEN] = objNum & 0xff;
-    k[KEY_LEN + 1] = (objNum >> 8) & 0xff;
-    k[KEY_LEN + 2] = (objNum >> 16) & 0xff;
-    k[KEY_LEN + 3] = genNum & 0xff;
-    k[KEY_LEN + 4] = (genNum >> 8) & 0xff;
-    return md5(k).slice(0, Math.min(KEY_LEN + 5, 16));
-  }
-
-  const src = new TextDecoder("latin1").decode(pdfBytes);
-  const encDict = `<< /Filter /Standard /V 2 /R 3 /Length 128 /P ${permissionFlags} /O <${toHex(
-    oEntry,
-  )}> /U <${toHex(uFull)}> >>`;
-
-  const objRe = /^(\d+)\s+(\d+)\s+obj\b/gm;
-  let maxObj = 0;
-  for (const m of src.matchAll(objRe))
-    maxObj = Math.max(maxObj, parseInt(m[1]));
-  const encObjNum = maxObj + 1;
-
-  const enc = new TextEncoder();
-  const srcBytes = new Uint8Array(pdfBytes);
-  const chunks: Uint8Array[] = [];
-  let pos = 0;
-
-  const objStartRe = /(\d+)\s+(\d+)\s+obj\b/g;
-  const offsets: Array<{ start: number; objNum: number; genNum: number }> = [];
-  for (const m of src.matchAll(objStartRe)) {
-    offsets.push({
-      start: m.index!,
-      objNum: parseInt(m[1]),
-      genNum: parseInt(m[2]),
-    });
-  }
-
-  for (let i = 0; i < offsets.length; i++) {
-    const { start, objNum, genNum } = offsets[i];
-    const end = i + 1 < offsets.length ? offsets[i + 1].start : src.length;
-    const objSrc = src.slice(start, end);
-    const streamMatch = objSrc.match(/\bstream\r?\n/);
-    const endstreamIdx = objSrc.lastIndexOf("endstream");
-    if (streamMatch && endstreamIdx > 0) {
-      const streamDataStart =
-        start + streamMatch.index! + streamMatch[0].length;
-      const streamDataEnd = start + endstreamIdx;
-      chunks.push(srcBytes.slice(pos, streamDataStart));
-      const streamData = srcBytes.slice(streamDataStart, streamDataEnd);
-      const key = objectKey(objNum, genNum);
-      chunks.push(rc4(key, streamData));
-      pos = streamDataEnd;
-    }
-  }
-  chunks.push(srcBytes.slice(pos));
-
-  const totalLen = chunks.reduce((s, c) => s + c.length, 0);
-  const encPdf = new Uint8Array(totalLen);
-  let off = 0;
-  for (const c of chunks) {
-    encPdf.set(c, off);
-    off += c.length;
-  }
-
-  const encObjStr = `\n${encObjNum} 0 obj\n${encDict}\nendobj\n`;
-  const encObjOffset = encPdf.length;
-  const encSrc = new TextDecoder("latin1").decode(encPdf);
-  const trailerMatch = encSrc.match(/trailer\s*<<([^>]*)>>/s);
-  let trailerInner = trailerMatch ? trailerMatch[1] : `/Size ${encObjNum + 1}`;
-  trailerInner = trailerInner
-    .replace(/\/Encrypt\s+\d+\s+\d+\s+R/g, "")
-    .replace(/\/ID\s*\[.*?\]/gs, "");
-  const newTrailer = `<< ${trailerInner.trim()} /Encrypt ${encObjNum} 0 R /ID [<${toHex(
-    fileId,
-  )}> <${toHex(fileId)}>] >>`;
-  const encObjBytes = enc.encode(encObjStr);
-  const newXrefOffset = encPdf.length + encObjBytes.length;
-  const xrefEntry = `${String(encObjOffset).padStart(10, "0")} 00000 n \n`;
-  const newXref = enc.encode(
-    `\nxref\n${encObjNum} 1\n${xrefEntry}trailer\n${newTrailer}\nstartxref\n${newXrefOffset}\n%%EOF\n`,
-  );
-  const final = new Uint8Array(
-    encPdf.length + encObjBytes.length + newXref.length,
-  );
-  final.set(encPdf);
-  final.set(encObjBytes, encPdf.length);
-  final.set(newXref, encPdf.length + encObjBytes.length);
-  return final;
-}
-
-// ---------------------------------------------------------------------------
-// Permission flag helpers (PDF spec Table 3.20)
-// Bit positions are 1-indexed; bits 1-2 are reserved (always 0).
-// The integer is stored as a signed 32-bit value with bits 7-8 always 1.
-// ---------------------------------------------------------------------------
-
-const PERM_BASE = 0xfffff0c0 | 0; // bits 7-8 set, bits 1-6 and 9-11 reserved
-
-function buildPermissionFlags(opts: {
-  print?: boolean;
-  copy?: boolean;
-  edit?: boolean;
-  annotate?: boolean;
-}): number {
-  let p = PERM_BASE;
-  if (opts.print) p |= 1 << 2; // bit 3 — print
-  if (opts.edit) p |= 1 << 3; // bit 4 — modify contents
-  if (opts.copy) p |= 1 << 4; // bit 5 — copy text/graphics
-  if (opts.annotate) p |= 1 << 5; // bit 6 — add/modify annotations
-  return p | 0; // keep as signed 32-bit
-}
-
-// ---------------------------------------------------------------------------
-// Public API — Encryption
+// Public API — Encryption (qpdf WASM, 256-bit AES — same engine as BentoPDF)
 // ---------------------------------------------------------------------------
 
 export interface EncryptOptions {
   userPassword: string;
   /** Defaults to userPassword when omitted (Req 8.7) */
   ownerPassword?: string;
-  /** 'aes-256' falls back to RC4-128 with a documented note */
-  algorithm: "rc4-128" | "aes-256";
+  /** Kept for API compatibility; qpdf always applies 256-bit AES. */
+  algorithm?: "rc4-128" | "aes-256";
   permissions: {
     print?: boolean;
     copy?: boolean;
@@ -340,240 +59,82 @@ export interface EncryptOptions {
 }
 
 /**
- * Encrypt a PDF with user + owner passwords and permission flags.
+ * Encrypt a PDF with user + owner passwords and permission flags using
+ * qpdf's real 256-bit AES encryption.
+ *
+ * Permission restrictions are only applied when a distinct owner password is
+ * supplied — matching BentoPDF and the PDF spec, since without a separate
+ * owner password the user can lift any restriction after opening the file.
  *
  * Requirements: 8.1, 8.2, 8.3, 8.7
- *
- * AES-256 note: pdf-lib does not expose AES-256 natively. When 'aes-256'
- * is selected, RC4-128 (Standard Security Handler Rev 3, 128-bit) is used
- * instead. The output is still meaningfully encrypted; a full AES-256
- * implementation would require a lower-level PDF writer.
  */
 export async function encryptPdf(
   bytes: Uint8Array,
   opts: EncryptOptions,
   onProgress?: ProgressCallback,
 ): Promise<Uint8Array> {
-  onProgress?.(10, "Loading PDF…");
+  onProgress?.(20, "Loading encryption engine…");
 
-  // Normalise to flat xref so our byte-level parser works correctly
-  const pdfDoc = await PDFDocument.load(copyBytes(bytes));
-  const normalised = await pdfDoc.save({ useObjectStreams: false });
+  const userPassword = opts.userPassword;
+  const ownerInput = opts.ownerPassword?.trim() ?? "";
+  const ownerPassword = ownerInput || userPassword;
+  const hasDistinctOwner = ownerInput !== "" && ownerInput !== userPassword;
 
-  onProgress?.(40, "Applying encryption…");
+  onProgress?.(50, "Encrypting with 256-bit AES…");
 
-  const ownerPwd = opts.ownerPassword?.trim() || opts.userPassword;
-  const permFlags = buildPermissionFlags(opts.permissions);
-
-  // Both rc4-128 and aes-256 use the same RC4-128 implementation here.
-  // See module-level note for the AES-256 limitation.
-  const encrypted = encryptRC4_128(
-    normalised,
-    opts.userPassword,
-    ownerPwd,
-    permFlags,
-  );
+  const result = await runQpdf(copyBytes(bytes), (input, output) => {
+    const args = [input, "--encrypt", userPassword, ownerPassword, "256"];
+    if (hasDistinctOwner) {
+      const p = opts.permissions;
+      args.push(
+        `--print=${p.print ? "full" : "none"}`,
+        `--modify=${p.edit ? "all" : "none"}`,
+        `--extract=${p.copy ? "y" : "n"}`,
+        `--annotate=${p.annotate ? "y" : "n"}`,
+      );
+    }
+    args.push("--", output);
+    return args;
+  });
 
   onProgress?.(100, "Done");
-  return encrypted;
+  return result;
 }
 
 // ---------------------------------------------------------------------------
-// Public API — Decryption
+// Public API — Decryption (qpdf WASM — handles AES + RC4 from any tool)
 // ---------------------------------------------------------------------------
 
 /**
- * Remove password protection from a PDF using the owner password.
+ * Remove password protection from a PDF using the user or owner password.
+ * qpdf validates the password and rejects an incorrect one.
  *
  * Requirements: 8.4, 8.5, 8.6
- *
- * Implementation note: pdf-lib does not expose a password-based decryption
- * API in its LoadOptions. This function uses the RC4-128 key derivation
- * (matching the encryption applied by encryptPdf) to verify the password
- * against the /U entry in the PDF's /Encrypt dictionary, then re-saves the
- * document with ignoreEncryption:true to strip the encryption wrapper.
- * For PDFs encrypted by third-party tools with different algorithms, the
- * password check falls back to a structural heuristic.
  */
 export async function decryptPdf(
   bytes: Uint8Array,
   password: string,
   onProgress?: ProgressCallback,
 ): Promise<Uint8Array> {
-  onProgress?.(10, "Verifying password…");
-
-  // Verify the password against the /Encrypt dictionary before stripping
-  const passwordValid = _verifyPdfPassword(bytes, password);
-  if (!passwordValid) {
-    throw new Error(
-      "Incorrect password. Please enter the correct owner password and try again.",
-    );
-  }
-
+  onProgress?.(20, "Loading decryption engine…");
   onProgress?.(50, "Removing encryption…");
 
-  // Load with ignoreEncryption to access the raw document structure,
-  // then re-save — pdf-lib will not re-emit the /Encrypt dict.
-  let pdfDoc: PDFDocument;
   try {
-    pdfDoc = await PDFDocument.load(copyBytes(bytes), {
-      ignoreEncryption: true,
-    });
-  } catch {
+    const result = await runQpdf(copyBytes(bytes), (input, output) => [
+      input,
+      `--password=${password}`,
+      "--decrypt",
+      "--",
+      output,
+    ]);
+    onProgress?.(100, "Done");
+    return result;
+  } catch (error) {
     throw new Error(
-      "Could not parse the PDF. The file may be corrupted or use an unsupported encryption format.",
+      "Could not decrypt the PDF. The password may be incorrect, or the file uses an unsupported encryption format.",
+      { cause: error },
     );
   }
-
-  // Remove the /Encrypt reference from the trailer so readers don't
-  // attempt to decrypt the re-saved output.
-  try {
-    const catalog = pdfDoc.catalog;
-    catalog.delete(PDFName.of("Encrypt"));
-  } catch {
-    // May not be directly on catalog — the re-save will handle it
-  }
-
-  onProgress?.(80, "Saving decrypted PDF…");
-  const result = await pdfDoc.save({ useObjectStreams: false });
-  onProgress?.(100, "Done");
-  return result;
-}
-
-/**
- * Verify a password against the /Encrypt dictionary of a PDF.
- * Returns true if the password matches the user or owner password entry.
- * Falls back to true for unrecognised encryption formats (best-effort).
- */
-function _verifyPdfPassword(bytes: Uint8Array, password: string): boolean {
-  try {
-    const src = new TextDecoder("latin1").decode(bytes);
-
-    // Find the /Encrypt dictionary reference in the trailer
-    const encryptMatch = src.match(/\/Encrypt\s+(\d+)\s+(\d+)\s+R/);
-    if (!encryptMatch) {
-      // No encryption — nothing to verify, allow through
-      return true;
-    }
-
-    // Extract /U entry (32-byte user password verifier) and /R (revision)
-    // We look for the /U entry as a hex string: /U <hexdata>
-    const uMatch = src.match(/\/U\s*<([0-9a-fA-F]{64})>/);
-    const rMatch = src.match(/\/R\s+(\d+)/);
-    const oMatch = src.match(/\/O\s*<([0-9a-fA-F]{64})>/);
-    const pMatch = src.match(/\/P\s+(-?\d+)/);
-    const idMatch = src.match(/\/ID\s*\[<([0-9a-fA-F]{32})>/);
-
-    if (!uMatch || !rMatch) {
-      // Cannot parse — allow through (best-effort)
-      return true;
-    }
-
-    const revision = parseInt(rMatch[1]);
-    const storedU = _hexToBytes(uMatch[1]);
-    const storedO = oMatch ? _hexToBytes(oMatch[1]) : new Uint8Array(32);
-    const permVal = pMatch ? parseInt(pMatch[1]) : -4;
-    const fileId = idMatch ? _hexToBytes(idMatch[1]) : new Uint8Array(16);
-
-    const PAD = new Uint8Array([
-      0x28, 0xbf, 0x4e, 0x5e, 0x4e, 0x75, 0x8a, 0x41, 0x64, 0x00, 0x4e, 0x56,
-      0xff, 0xfa, 0x01, 0x08, 0x2e, 0x2e, 0x00, 0xb6, 0xd0, 0x68, 0x3e, 0x80,
-      0x2f, 0x0c, 0xa9, 0xfe, 0x64, 0x53, 0x69, 0x7a,
-    ]);
-
-    function padPwd(pwd: string): Uint8Array {
-      const b = new Uint8Array(pwd.length);
-      for (let i = 0; i < pwd.length; i++) b[i] = pwd.charCodeAt(i) & 0xff;
-      const r = new Uint8Array(32);
-      const n = Math.min(b.length, 32);
-      r.set(b.slice(0, n));
-      r.set(PAD.slice(0, 32 - n), n);
-      return r;
-    }
-
-    const KEY_LEN = revision >= 3 ? 16 : 5;
-
-    function deriveEncKey(userPad: Uint8Array, oEntry: Uint8Array): Uint8Array {
-      const pBytes = new Uint8Array(4);
-      const pVal = permVal >>> 0;
-      pBytes[0] = pVal & 0xff;
-      pBytes[1] = (pVal >> 8) & 0xff;
-      pBytes[2] = (pVal >> 16) & 0xff;
-      pBytes[3] = (pVal >> 24) & 0xff;
-      let keyInput = new Uint8Array([
-        ...userPad,
-        ...oEntry,
-        ...pBytes,
-        ...fileId,
-      ]);
-      let key = md5(keyInput).slice(0, KEY_LEN);
-      if (revision >= 3) {
-        for (let i = 0; i < 50; i++) key = md5(key).slice(0, KEY_LEN);
-      }
-      return key;
-    }
-
-    // Try user password first
-    const userPad = padPwd(password);
-    const encKey = deriveEncKey(userPad, storedO);
-
-    if (revision >= 3) {
-      // Rev 3: U = RC4(encKey, MD5(PAD + fileId)) iterated 20 times
-      let computed = md5(new Uint8Array([...PAD, ...fileId]));
-      computed = rc4(encKey, computed);
-      for (let i = 1; i <= 19; i++) {
-        const k = encKey.map((b) => b ^ i);
-        computed = rc4(k, computed);
-      }
-      // Compare first 16 bytes
-      if (_bytesEqual(computed, storedU.slice(0, 16))) return true;
-    } else {
-      // Rev 2: U = RC4(encKey, PAD)
-      const computed = rc4(encKey, PAD);
-      if (_bytesEqual(computed, storedU)) return true;
-    }
-
-    // Try owner password: derive user password from owner entry
-    // (simplified — for Rev 3 owner verification)
-    if (revision >= 3) {
-      let oHash = md5(padPwd(password));
-      for (let i = 0; i < 50; i++) oHash = md5(oHash);
-      let oKey = oHash.slice(0, KEY_LEN);
-      let decrypted = rc4(oKey, storedO);
-      for (let i = 18; i >= 0; i--) {
-        const k = oKey.map((b) => b ^ i);
-        decrypted = rc4(k, decrypted);
-      }
-      // decrypted is now the padded user password — derive enc key and verify
-      const ownerEncKey = deriveEncKey(decrypted, storedO);
-      let computed2 = md5(new Uint8Array([...PAD, ...fileId]));
-      computed2 = rc4(ownerEncKey, computed2);
-      for (let i = 1; i <= 19; i++) {
-        const k = ownerEncKey.map((b) => b ^ i);
-        computed2 = rc4(k, computed2);
-      }
-      if (_bytesEqual(computed2, storedU.slice(0, 16))) return true;
-    }
-
-    return false;
-  } catch {
-    // If parsing fails, allow through (best-effort for non-standard PDFs)
-    return true;
-  }
-}
-
-function _hexToBytes(hex: string): Uint8Array {
-  const bytes = new Uint8Array(hex.length / 2);
-  for (let i = 0; i < bytes.length; i++) {
-    bytes[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
-  }
-  return bytes;
-}
-
-function _bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
-  return true;
 }
 
 // ---------------------------------------------------------------------------
@@ -599,9 +160,7 @@ export async function sanitizePdf(
 ): Promise<SanitizeResult> {
   onProgress?.(10, "Loading PDF…");
 
-  const pdfDoc = await PDFDocument.load(copyBytes(bytes), {
-    ignoreEncryption: true,
-  });
+  const pdfDoc = await loadPdfDocument(bytes);
 
   let removedAnnotations = 0;
   let removedJavaScript = false;
@@ -769,9 +328,7 @@ export interface RemoveMetadataResult {
 export async function removeMetadata(
   bytes: Uint8Array,
 ): Promise<RemoveMetadataResult> {
-  const pdfDoc = await PDFDocument.load(copyBytes(bytes), {
-    ignoreEncryption: true,
-  });
+  const pdfDoc = await loadPdfDocument(bytes);
 
   let fieldsRemoved = 0;
 
@@ -912,9 +469,7 @@ export async function applyDigitalSignature(
   }
 
   onProgress?.(30, "Loading PDF…");
-  const pdfDoc = await PDFDocument.load(copyBytes(bytes), {
-    ignoreEncryption: true,
-  });
+  const pdfDoc = await loadPdfDocument(bytes);
 
   onProgress?.(50, "Embedding signature field…");
 
@@ -1083,9 +638,7 @@ export interface SignatureValidationResult {
 export async function validateSignatures(
   bytes: Uint8Array,
 ): Promise<SignatureValidationResult[]> {
-  const pdfDoc = await PDFDocument.load(copyBytes(bytes), {
-    ignoreEncryption: true,
-  });
+  const pdfDoc = await loadPdfDocument(bytes);
 
   const results: SignatureValidationResult[] = [];
 
@@ -1251,4 +804,166 @@ export async function validateSignatures(
   }
 
   return results;
+}
+
+// ---------------------------------------------------------------------------
+// Public API — Remove Restrictions (qpdf — strips owner-password permissions)
+// ---------------------------------------------------------------------------
+
+/**
+ * Remove usage restrictions (print/copy/edit locks) enforced by an owner
+ * password, producing a fully unlocked PDF. If the file also has a user
+ * (open) password, supply it so qpdf can decrypt first.
+ */
+export async function removeRestrictions(
+  bytes: Uint8Array,
+  password?: string,
+  onProgress?: ProgressCallback,
+): Promise<Uint8Array> {
+  onProgress?.(30, "Removing restrictions…");
+  try {
+    const result = await runQpdf(copyBytes(bytes), (input, output) => {
+      const args = [input];
+      if (password) args.push(`--password=${password}`);
+      args.push("--decrypt", "--remove-restrictions", "--", output);
+      return args;
+    });
+    onProgress?.(100, "Done");
+    return result;
+  } catch (error) {
+    throw new Error(
+      "Could not remove restrictions. The PDF may require the correct owner password.",
+      { cause: error },
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Public API — Linearize (qpdf — optimize for fast web view)
+// ---------------------------------------------------------------------------
+
+/**
+ * Linearize a PDF ("fast web view") so browsers can render the first page
+ * before the whole file downloads.
+ */
+export async function linearizePdf(
+  bytes: Uint8Array,
+  onProgress?: ProgressCallback,
+): Promise<Uint8Array> {
+  onProgress?.(30, "Optimizing for fast web view…");
+  const result = await runQpdf(copyBytes(bytes), (input, output) => [
+    input,
+    "--linearize",
+    output,
+  ]);
+  onProgress?.(100, "Done");
+  return result;
+}
+
+// ---------------------------------------------------------------------------
+// Public API — Change Permissions (qpdf — set new passwords + permission flags)
+// ---------------------------------------------------------------------------
+
+export interface ChangePermissionsOptions {
+  /** Current password, if the PDF is already protected. */
+  currentPassword?: string;
+  /** New user (open) password. Leave blank to keep the file openable by all. */
+  userPassword?: string;
+  /** New owner (permissions) password — required to enforce restrictions. */
+  ownerPassword?: string;
+  permissions: {
+    print?: boolean;
+    copy?: boolean;
+    modify?: boolean;
+    annotate?: boolean;
+    fillForms?: boolean;
+    assemble?: boolean;
+  };
+}
+
+/**
+ * Re-encrypt a PDF with new passwords and permission flags via qpdf. When no
+ * new password is supplied, the PDF is fully decrypted (restrictions removed).
+ */
+export async function changePermissions(
+  bytes: Uint8Array,
+  opts: ChangePermissionsOptions,
+  onProgress?: ProgressCallback,
+): Promise<Uint8Array> {
+  onProgress?.(30, "Updating permissions…");
+  const userPassword = opts.userPassword ?? "";
+  const ownerPassword = opts.ownerPassword ?? "";
+  const shouldEncrypt = Boolean(userPassword || ownerPassword);
+
+  try {
+    const result = await runQpdf(copyBytes(bytes), (input, output) => {
+      const args = [input];
+      if (opts.currentPassword) args.push(`--password=${opts.currentPassword}`);
+
+      if (shouldEncrypt) {
+        args.push("--encrypt", userPassword, ownerPassword, "256");
+        if (ownerPassword) {
+          const p = opts.permissions;
+          if (!p.modify) args.push("--modify=none");
+          if (!p.copy) args.push("--extract=n");
+          if (!p.print) args.push("--print=none");
+          if (!p.annotate) args.push("--annotate=n");
+          if (!p.assemble) args.push("--assemble=n");
+          if (!p.fillForms) args.push("--form=n");
+        } else if (userPassword) {
+          args.push("--allow-insecure");
+        }
+      } else {
+        args.push("--decrypt");
+      }
+      args.push("--", output);
+      return args;
+    });
+    onProgress?.(100, "Done");
+    return result;
+  } catch (error) {
+    throw new Error(
+      "Could not change permissions. If the PDF is protected, enter the correct current password.",
+      { cause: error },
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Public API — Overlay / Underlay (qpdf — stamp one PDF over/under another)
+// ---------------------------------------------------------------------------
+
+export interface OverlayOptions {
+  mode: "overlay" | "underlay";
+  /** Optional 1-based page range on the base PDF, e.g. "1-3,5". */
+  toPages?: string;
+}
+
+/**
+ * Stamp every page of `overlayBytes` over (or under) the pages of `baseBytes`
+ * using qpdf's --overlay/--underlay.
+ */
+export async function overlayPdf(
+  baseBytes: Uint8Array,
+  overlayBytes: Uint8Array,
+  opts: OverlayOptions,
+  onProgress?: ProgressCallback,
+): Promise<Uint8Array> {
+  onProgress?.(30, `Applying ${opts.mode}…`);
+  const basePath = "/base.pdf";
+  const overlayPath = "/overlay.pdf";
+  const result = await runQpdfMulti(
+    [
+      { path: basePath, bytes: copyBytes(baseBytes) },
+      { path: overlayPath, bytes: copyBytes(overlayBytes) },
+    ],
+    (output) => {
+      const args = [basePath, `--${opts.mode}`, overlayPath];
+      if (opts.toPages?.trim()) args.push(`--to=${opts.toPages.trim()}`);
+      args.push("--", output);
+      return args;
+    },
+  );
+  onProgress?.(100, "Done");
+  return result;
 }
